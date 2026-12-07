@@ -7,7 +7,20 @@ main{flex:1;padding-block:32px 55px;outline:none}footer{display:flex;justify-con
 @media(max-width:650px){.top-inner{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding-block:10px;min-height:0}.site-nav{grid-row:2;grid-column:1/-1}.top-actions{gap:9px}.offline{gap:5px;font-size:.72rem}.brand{gap:7px;font-size:1.06rem}.brand-icon{width:30px;height:30px}.top .button{min-height:36px}.site-nav a{padding:6px 11px;font-size:.82rem}.top-inner,main,footer{width:calc(100% - 28px)}main{padding-top:17px}.hero{min-height:287px;padding:24px 19px;border-radius:19px}.hero h1{font-size:clamp(2.5rem,10vw,3.8rem);margin-bottom:13px}.hero p:not(.eyebrow){max-width:32ch;font-size:.86rem}.hero .button{margin-top:16px}.orbital{right:-112px;top:3px;width:345px;opacity:.39}.subjects{gap:6px}.subject{padding:9px 5px;display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:79px;text-align:center}.subject .arrow,.subject small{display:none}.subject-icon{height:33px;width:33px;font-size:17px}.subject-title{font-size:.8rem}.section{margin-top:24px}.topics,.quiz-layout{grid-template-columns:minmax(0,1fr)}.topic{padding:12px;min-height:77px;gap:10px}.quiz-head{align-items:flex-start;margin-bottom:12px}.quiz-head .button{font-size:.73rem;padding:5px 8px;min-height:37px}.question-nav{grid-row:1;position:static;padding:7px 12px}.question-nav summary{min-height:33px}.number-grid{grid-template-columns:repeat(auto-fill,minmax(38px,1fr));max-height:33vh}.number{min-height:40px}.question-top,.question-body,.quiz-controls,.summary,.help-card{padding:12px 13px}.question-body{padding-top:14px}.question-kind{font-size:.67rem}.condition{font-size:1rem}.quiz-controls .button{font-size:.8rem;padding-inline:9px}.match-row{gap:7px}.figure-button img{max-height:420px}.breadcrumbs{margin-bottom:11px}.button,.option{min-height:44px}}
 @media(prefers-reduced-motion:no-preference){.button,.option,.subject,.topic{transition:background .16s,border-color .16s}.orbit.o2{animation:drift 13s ease-in-out infinite alternate}@keyframes drift{to{rotate:36deg}}}
 .zoom-controls{display:flex;gap:8px;margin-bottom:10px}.image-scroll{overflow:auto;max-height:72vh;border-radius:8px;background:#fff}.image-scroll img{max-width:none;max-height:none;margin:0;height:auto;object-fit:initial;border-radius:0}
-.toast{pointer-events:none}.letter-keyboard{display:grid;gap:6px;max-width:525px}.letter-row{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:4px}.letter-row .letter-key{font-size:.92rem;padding:2px;min-height:44px}.letter-actions{display:grid;grid-template-columns:1fr 2fr 1fr;gap:4px}
+.toast{pointer-events:none}
+.letter-keyboard { position: relative; display: grid; gap: 8px; max-width: 525px; padding: 8px; border: 1px solid #3b472d; border-radius: 15px; background: #10160e; font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; user-select: none; }
+.letter-row, .letter-actions { display: grid; gap: 4px; }
+.letter-row { grid-template-columns: repeat(var(--key-count), minmax(0, 1fr)); }
+.letter-actions { grid-template-columns: 1.3fr 1.3fr 5.7fr 2.7fr; }
+.letter-keyboard .letter-key { position: relative; min-width: 0; min-height: 44px; margin: 0; padding: 0; border-radius: 8px; border: 1px solid #4d5b3e; background: #283522; color: #f0f7e9; font-size: clamp(1.05rem, 5vw, 1.3rem); font-weight: 600; line-height: 1; touch-action: manipulation; }
+.letter-keyboard .letter-key:active, .letter-keyboard .letter-key[aria-pressed=true] { border-color: var(--lime); background: var(--lime); color: #182407; }
+.letter-keyboard .letter-key[data-function] { background: #1b2715; color: var(--lime); }
+.letter-keyboard .letter-key[data-function]:active, .letter-keyboard .letter-key[data-function][aria-pressed=true] { background: var(--lime); color: #182407; }
+.letter-keyboard .letter-actions .letter-key:first-child { font-size: clamp(.85rem, 4vw, 1.04rem); }
+.letter-keyboard .letter-key svg { font-size: 19px; }
+.keyboard-language { position: absolute; right: 7px; bottom: 5px; font-size: .6rem; color: #b6cba8; }
+.keyboard-alternate { position: absolute; z-index: 1; width: 44px; border-radius: 8px; box-shadow: 0 3px 12px #000b; }
+.letter-keyboard .keyboard-alternate .letter-key { width: 100%; background: var(--lime); color: #182407; }
 
 .course-header { margin: 0 0 24px; }
 .course-header .eyebrow { margin-bottom: 8px; }
@@ -43,6 +56,7 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
   .option { padding: 6px 10px; font-size: .94rem; line-height: 1.3; }
   .answer-actions { margin-top: 10px; }
   .answer-actions:has(button:disabled):not(:has([data-action="check"])) { display: none; }
+  .letter-keyboard { width: calc(100% + 24px); margin-inline: -12px; padding: 8px 5px; }
   .course-header { margin-bottom: 18px; }
   .course-branch { margin-inline: 14px 8px; padding-left: 7px; }
   .course-section > summary { padding-inline: 10px; font-size: 1rem; }

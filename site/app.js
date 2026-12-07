@@ -17,6 +17,10 @@ let drag;
 let ignoreClick = false;
 let toastTimer;
 let sync;
+let keyboardMode = 'letters';
+let wordShift = true;
+let letterHold;
+let heldLetter;
 try { state = JSON.parse(localStorage.getItem(STORAGE) || '{}'); } catch { state = {}; }
 
 const paths = {
@@ -24,6 +28,10 @@ const paths = {
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   file: '<path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5"/>',
+  shift: '<path d="m4 12 8-8 8 8h-4v7H8v-7z"/>',
+  erase: '<path d="M20 6H9l-6 6 6 6h11a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1Z"/><path d="m12 9 6 6m0-6-6 6"/>',
+  smile: '<circle cx="12" cy="12" r="8"/><path d="M8.5 13.5a4 4 0 0 0 7 0M9 10h.01m6 0h.01"/>',
+  enter: '<path d="M20 5v6a4 4 0 0 1-4 4H4m5-5-5 5 5 5"/>',
   bio: '<path d="M7 3c0 10 10 8 10 18M17 3c0 10-10 8-10 18M8 5h8M9 8h6M9 16h6M8 19h8"/>',
   chem: '<path d="M9 3h6m-5 0v7l-6 9a1.2 1.2 0 0 0 1 2h14a1.2 1.2 0 0 0 1-2l-6-9V3M7 15h10m-5 2h.01m3 2h.01"/>',
   ru: '<path d="M3 19 8 5l5 14M5 14h6m9 5-3-7-3 7m1-3h4"/>',
@@ -130,6 +138,59 @@ function matchBank(q, value) {
   return `<div class="sequence-stack"><div class="slot-bank ${q.kind === 'match' ? 'rows' : ''}">${slots}</div>${labels ? `<ol class="mini muted">${labels}</ol>` : ''}${options ? `<div class="token-bank" aria-label="Доступные цифры">${options}</div>` : ''}<p class="mini muted">${q.kind === 'match' ? 'Коснись буквы и цифры или перетащи цифру к букве.' : 'Нажимай цифры по порядку. Чтобы снять цифру, коснись ячейки. Чтобы переставить, перетащи.'}</p></div>`;
 }
 
+function wordKeyboard() {
+  const key = (label, char, attributes = '') => control(label, 'word-key', 'letter-key', `data-value="${esc(char)}" ${attributes}`);
+  const erase = key(icon('erase'), '⌫', 'aria-label="Стереть последний символ" data-function');
+  const row = keys => `<div class="letter-row" style="--key-count:${keys.length}">${keys.join('')}</div>`;
+  const typed = char => {
+    const shown = wordShift ? char.toUpperCase() : char;
+    const alternate = { е: 'ё', ь: 'ъ' }[char];
+    return key(esc(shown), shown, alternate ? `data-alternate="${wordShift ? alternate.toUpperCase() : alternate}"` : '');
+  };
+  let rows;
+  if (keyboardMode === 'letters') {
+    const shift = control(icon('shift'), 'word-shift', 'letter-key', `aria-label="Заглавные буквы" aria-pressed="${wordShift}" data-function`);
+    rows = row([...'йцукенгшщзх'].map(typed)) + row([...'фывапролджэ'].map(typed)) + row([shift, ...[...'ячсмитьбю'].map(typed), erase]);
+  } else {
+    const symbols = keyboardMode === 'symbols' ? ['1234567890', '-/:;()₽&@', '.,?!«»ёъ'] : ['🙂😀😂😊😍😎😅🥳🤔👍👋', '♥💚⭐🔥🎉✨💯✅❌📚🧠', '🙏💪👀💡🎯'];
+    rows = symbols.map((line, index) => {
+      const keys = [...line].map(char => key(esc(char), char));
+      if (index === 2) keys.push(erase);
+      return row(keys);
+    }).join('');
+  }
+  const mode = keyboardMode === 'letters' ? 'symbols' : 'letters';
+  const emojiMode = keyboardMode === 'emoji' ? 'letters' : 'emoji';
+  return `<div class="letter-keyboard" aria-label="Встроенная русская клавиатура">${rows}<div class="letter-actions">${control(mode === 'symbols' ? '123' : 'АБВ','word-mode','letter-key',`data-value="${mode}" aria-label="${mode === 'symbols' ? 'Цифры и знаки' : 'Буквы'}" data-function`)}${control(icon('smile'),'word-mode','letter-key',`data-value="${emojiMode}" aria-label="${emojiMode === 'emoji' ? 'Эмодзи' : 'Вернуться к буквам'}" data-function`)}${key('<span class="keyboard-language">РУ</span>', ' ', 'aria-label="Пробел" data-space')}${control(icon('enter'),'word-enter','letter-key','aria-label="Далее после ответа" data-function')}</div></div>`;
+}
+
+function refreshWordKeyboard() {
+  const keyboard = document.querySelector('.letter-keyboard');
+  if (keyboard) keyboard.outerHTML = wordKeyboard();
+}
+
+function stopLetterHold() {
+  if (letterHold) clearTimeout(letterHold.timer);
+  letterHold = undefined;
+}
+
+function startLetterHold(event, key) {
+  stopLetterHold();
+  const keyboard = key.closest('.letter-keyboard');
+  const { pointerId, clientX, clientY } = event;
+  const timer = setTimeout(() => {
+    if (!key.isConnected) return;
+    const bounds = key.getBoundingClientRect();
+    const panel = keyboard.getBoundingClientRect();
+    const char = key.dataset.alternate;
+    const left = Math.min(panel.width - 47, Math.max(4, bounds.left - panel.left));
+    keyboard.querySelector('.keyboard-alternate')?.remove();
+    keyboard.insertAdjacentHTML('beforeend', `<div class="keyboard-alternate" style="left:${left}px;top:${bounds.top - panel.top - 47}px">${control(esc(char),'word-key','letter-key',`data-value="${esc(char)}"`)}</div>`);
+    heldLetter = key;
+  }, 450);
+  letterHold = { pointerId, clientX, clientY, timer };
+}
+
 function renderInput(q, value) {
   if (q.kind === 'order' || q.kind === 'match') return matchBank(q,value);
   if (q.kind === 'number') {
@@ -138,9 +199,7 @@ function renderInput(q, value) {
   }
   if (q.kind === 'word') {
     if (!matchMedia('(pointer: coarse)').matches) return `<input class="word-entry" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ответ словами" placeholder="Напиши ответ" value="${esc(value || '')}">`;
-    const letters = ['йцукенгшщзх','фывапролджэ','ячсмитьбюёъ'];
-    const key = (label,char,aria='') => control(esc(label),'word-key','letter-key',`data-value="${esc(char)}" ${aria}`);
-    return `<output id="word-buffer" class="answer-buffer" aria-label="Ответ словами">${esc(value || 'Введите ответ')}</output><div class="letter-keyboard" aria-label="Русская клавиатура">${letters.map(row => `<div class="letter-row">${[...row].map(char => key(char,char)).join('')}</div>`).join('')}<div class="letter-actions">${key('–','-','aria-label="Дефис"')}${key('Пробел',' ')}${key('⌫','⌫','aria-label="Стереть последний символ"')}</div></div>`;
+    return `<output id="word-buffer" class="answer-buffer" aria-label="Ответ словами">${esc(value || 'Введите ответ')}</output>${wordKeyboard()}`;
   }
   const options = q.options.map(opt => {
     const selected = q.kind === 'multi' ? value?.includes(opt.id) : value === opt.id;
@@ -316,13 +375,22 @@ document.addEventListener('click', event => {
     case 'erase': if (q) write(test,q,(value || '').slice(0,-1)); break;
     case 'word-key': {
       if (!q) break;
+      if (button === heldLetter) { heldLetter = undefined; break; }
+      heldLetter = undefined;
+      document.querySelector('.keyboard-alternate')?.remove();
       const old = value || '';
-      const next = id === '⌫' ? old.slice(0,-1) : (old + id).slice(0,200);
+      const next = (id === '⌫' ? [...old].slice(0, -1) : [...(old + id)].slice(0, 200)).join('');
       write(test,q,next,false);
       document.querySelector('#word-buffer').textContent = next || 'Введите ответ';
+      if (keyboardMode === 'letters' && wordShift && /[а-яё]/i.test(id)) { wordShift = false; refreshWordKeyboard(); }
       break;
     }
-    case 'clear': if (q) { picked=''; activeSlot=''; write(test,q,q.kind==='order' ? [] : q.kind==='match' ? {} : q.kind==='multi' ? [] : ''); } break;
+    case 'word-shift': wordShift = !wordShift; refreshWordKeyboard(); break;
+    case 'word-mode': keyboardMode = id; refreshWordKeyboard(); break;
+    case 'word-enter':
+      if (q && value?.trim()) setUrl(q.n < test.questions.length ? quizLink(test, q.n + 1) : `#report/${test.id}`);
+      break;
+    case 'clear': if (q) { picked=''; activeSlot=''; keyboardMode='letters'; wordShift=true; write(test,q,q.kind==='order' ? [] : q.kind==='match' ? {} : q.kind==='multi' ? [] : ''); } break;
     case 'check': if (q) { grade=checkAnswer(q,value); redrawAnswer(test,q,value,false); } break;
     case 'token': {
       if (!q) break;
@@ -341,6 +409,8 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('pointerdown', event => {
+  const letter = event.target.closest('[data-alternate]');
+  if (letter && event.button === 0) startLetterHold(event, letter);
   const el = event.target.closest('[data-draggable="true"]');
   if (!el || event.button!==0) return;
   const [test,q] = current();
@@ -349,6 +419,7 @@ document.addEventListener('pointerdown', event => {
   if (value) drag = { startX:event.clientX, startY:event.clientY, value, from, pointer:event.pointerId, moved:false };
 });
 document.addEventListener('pointermove', event => {
+  if (letterHold?.pointerId === event.pointerId && Math.hypot(event.clientX - letterHold.clientX, event.clientY - letterHold.clientY) > 8) stopLetterHold();
   if (!drag || drag.pointer !== event.pointerId) return;
   drag.moved ||= Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY)>8;
   if (!drag.moved) return;
@@ -356,6 +427,7 @@ document.addEventListener('pointermove', event => {
   document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-slot]')?.classList.add('over');
 });
 document.addEventListener('pointerup', event => {
+  if (letterHold?.pointerId === event.pointerId) stopLetterHold();
   if (!drag || drag.pointer !== event.pointerId) return;
   const target = document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-slot]');
   document.querySelector('.drop-slot.over')?.classList.remove('over');
@@ -367,7 +439,8 @@ document.addEventListener('pointerup', event => {
   }
   drag=undefined;
 });
-document.addEventListener('pointercancel',() => { drag=undefined; document.querySelector('.drop-slot.over')?.classList.remove('over'); });
+document.addEventListener('pointercancel',() => { stopLetterHold(); drag=undefined; document.querySelector('.drop-slot.over')?.classList.remove('over'); });
+document.addEventListener('contextmenu', event => { if (event.target.closest('.letter-keyboard')) event.preventDefault(); });
 document.addEventListener('input',event => {
   if (!event.target.classList.contains('word-entry')) return;
   const [test,q] = current();
@@ -446,6 +519,7 @@ function showQuestionStart() {
 
 addEventListener('hashchange',() => {
   activeSlot=''; picked=''; grade=null;
+  keyboardMode='letters'; wordShift=true; heldLetter=undefined; stopLetterHold();
   if (matchMedia('(max-width:650px)').matches) drawerOpen=false;
   render();
   if (!showQuestionStart()) {
