@@ -35,6 +35,14 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
 @media (max-width: 650px) {
   .quiz-layout { min-block-size: 100svh; align-content: start; }
   .question { scroll-margin-block-start: 8px; }
+  .question-top, .quiz-controls { padding-block: 8px; }
+  .question-body { padding-block: 12px; }
+  .condition { line-height: 1.45; }
+  .answer-area { margin-top: 12px; }
+  .option-list { gap: 6px; }
+  .option { padding: 6px 10px; font-size: .94rem; line-height: 1.3; }
+  .answer-actions { margin-top: 10px; }
+  .answer-actions:has(button:disabled):not(:has([data-action="check"])) { display: none; }
   .course-header { margin-bottom: 18px; }
   .course-branch { margin-inline: 14px 8px; padding-left: 7px; }
   .course-section > summary { padding-inline: 10px; font-size: 1rem; }
