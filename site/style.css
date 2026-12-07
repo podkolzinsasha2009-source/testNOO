@@ -66,3 +66,58 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
   .offline { max-width: 104px; white-space: normal; line-height: 1.15; }
   .offline i { flex: 0 0 7px; }
 }
+
+.practice-theme {
+  --bg: #141815;
+  --panel: #1c221d;
+  --panel2: #232c25;
+  --line: #39453b;
+  --ink: #e5e9e1;
+  --muted: #a6b0a3;
+  --lime: #afc88f;
+  --bad: #e5a9a5;
+  --sage-tint: #303e2e;
+  --sage-edge: #829873;
+}
+
+.practice-theme #stars { background: none; opacity: .20; }
+.practice-theme .top { background: #191f1a; border-color: var(--line); }
+.practice-theme :is(.brand strong > span, .crumb-sep) { color: var(--muted); }
+.practice-theme .site-nav a[aria-current] { background: var(--sage-tint); color: var(--lime); }
+.practice-theme .offline[data-ready=true] i { box-shadow: none; }
+.practice-theme :is(.question, .question-nav, .summary) { background: var(--panel); }
+.practice-theme .question-kind { background: var(--sage-tint); border-color: var(--line); }
+.practice-theme .bar { background: #344036; }
+
+.practice-theme .button.outline { background: var(--panel2); }
+.practice-theme .button:hover { border-color: var(--sage-edge); }
+.practice-theme :is(.brand-icon, .button.primary) { color: var(--bg); box-shadow: none; }
+.practice-theme .button.primary:hover { background: #bed0a7; border-color: #bed0a7; }
+.practice-theme .button.ghost { background: transparent; }
+
+.practice-theme :is(.option, .drop-slot, .token, .number) { background: var(--panel2); border-color: var(--line); }
+.practice-theme :is(.option, .drop-slot, .token, .number):hover { border-color: var(--sage-edge); }
+.practice-theme :is(.option[aria-pressed=true], .token[aria-pressed=true], .drop-slot.filled, .drop-slot.over, .number.answered:not([aria-current])) {
+  background: var(--sage-tint);
+  border-color: var(--sage-edge);
+  color: var(--ink);
+}
+.practice-theme .drop-slot.active { outline-color: var(--lime); }
+.practice-theme .checkbox { border-color: var(--sage-edge); color: var(--muted); }
+.practice-theme :is(.option[aria-pressed=true] .checkbox, .number[aria-current]) {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: var(--bg);
+}
+.practice-theme :is(.answer-buffer, .word-entry, dialog textarea) { background: var(--bg); border-color: var(--line); }
+.practice-theme .word-entry::placeholder { color: var(--muted); }
+
+.practice-theme .letter-keyboard { background: var(--bg); border-color: var(--line); }
+.practice-theme .letter-keyboard .letter-key { background: var(--panel2); border-color: var(--line); color: var(--ink); }
+.practice-theme .letter-keyboard .letter-key[data-function] { background: var(--sage-tint); color: var(--lime); }
+.practice-theme .letter-keyboard .letter-key:is(:active, [aria-pressed=true]),
+.practice-theme .letter-keyboard .keyboard-alternate .letter-key { background: var(--lime); border-color: var(--lime); color: var(--bg); }
+.practice-theme .keyboard-language { color: var(--muted); }
+.practice-theme dialog { background: var(--panel); border-color: var(--sage-edge); }
+.practice-theme .figure-button { border-color: var(--line); }
+.practice-theme .toast { background: var(--sage-tint); border-color: var(--sage-edge); }

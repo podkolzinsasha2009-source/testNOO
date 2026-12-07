@@ -255,6 +255,11 @@ function renderProgress() {
 function render() {
   const [page,id,n,topic] = route();
   const test = tests.get(id);
+  const practiceTheme = Boolean(test && (page === 'test' || page === 'report'));
+  if (document.body.classList.contains('practice-theme') !== practiceTheme) {
+    document.body.classList.toggle('practice-theme', practiceTheme);
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).getPropertyValue('--bg').trim();
+  }
   document.querySelectorAll('[data-nav]').forEach(a => {
     if ((page==='progress' ? 'progress' : 'courses') === a.dataset.nav) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
