@@ -40,6 +40,7 @@ export function validatePack(pack) {
       const validImages = !q.images || Array.isArray(q.images) && q.images.every(im => raster.test(im.src) && typeof im.alt === 'string');
       const hasOptions = ['multi','single','order','match'].includes(q.kind);
       if (q.n !== index + 1 || !kinds.includes(q.kind) || (!isLabel(q.prompt) && !q.images?.length) || !isSource(q.source, 'assigned-works/') || !q.source.startsWith(test.sourceWork + '/') || !/^[A-Za-z0-9-]+$/.test(q.source.slice(test.sourceWork.length + 1)) || links.has(q.source) || !validImages || (hasOptions && !choices(q.options)) || (q.kind === 'match' && !choices(q.rows)) || (q.kind === 'order' && (!Number.isInteger(q.slots) || q.slots < 2 || q.slots > q.options.length)) || (q.expected != null && (!Array.isArray(q.expected) || !q.expected.length || !q.expected.every(isLabel)))) throw Error(`Проверь задание №${index + 1} теста «${test.title}».`);
+      if (q.review && (!q.expected?.length || !isLabel(q.review.text) || (q.review.note != null && !isLabel(q.review.note)) || (q.review.positions && (!choices(q.review.positions) || !q.review.positions.every(item => isLabel(item.text)))))) throw Error(`Проверь разбор задания №${index + 1} теста «${test.title}».`);
       links.add(q.source);
     }
   }
@@ -48,9 +49,9 @@ export function validatePack(pack) {
 
 const key = q => q.source.split('/').at(-1);
 export function readAnswer(test, q, state) { return state[test.id]?.answers?.[key(q)]; }
-export function saveAnswer(test, q, state, value) {
+export function saveAnswer(test, q, state, value, checked = false) {
   state[test.id] ??= { answers: {} };
-  state[test.id].answers[key(q)] = { value, at: Date.now() };
+  state[test.id].answers[key(q)] = { value, at: Date.now(), ...(checked ? { checked: true } : {}) };
   state[test.id].last = q.n;
 }
 

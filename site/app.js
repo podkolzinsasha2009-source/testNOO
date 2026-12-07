@@ -12,6 +12,7 @@ let state = {};
 let activeSlot = '';
 let picked = '';
 let grade = null;
+let reviewOpen = false;
 let drawerOpen = !matchMedia('(max-width: 650px)').matches;
 let drag;
 let ignoreClick = false;
@@ -45,6 +46,12 @@ const route = () => location.hash.slice(1).split('/');
 const quizLink = (test, n) => `#test/${test.id}/${n}`;
 const courseLink = subject => `#courses/${subject}`;
 const cloudEnabled = Boolean(document.querySelector('meta[name="noo-sync"]'));
+const studyReviews = JSON.parse(document.querySelector('#study-reviews')?.textContent || '{}');
+
+function withReview(q) {
+  const builtIn = q && !q.review && studyReviews[q.source];
+  return builtIn ? { ...q, ...builtIn } : q;
+}
 const bar = (done,total) => `<div class="bar" role="progressbar" aria-label="Заполнено" aria-valuemin="0" aria-valuemax="${total || 1}" aria-valuenow="${done}"><span style="width:${total ? 100*done/total : 0}%"></span></div>`;
 const questionsLabel = n => `${n} ${n%100>=11 && n%100<=14 ? 'заданий' : ['заданий','задание','задания','задания','задания'][n%10] || 'заданий'}`;
 const testsLabel = n => `${n} ${n%100>=11 && n%100<=14 ? 'тестов' : ['тестов','тест','теста','теста','теста'][n%10] || 'тестов'}`;
@@ -210,23 +217,34 @@ function renderInput(q, value) {
 }
 
 function renderQuiz(test, q) {
-  const value = readAnswer(test,q,state)?.value;
+  const saved = readAnswer(test,q,state);
+  const value = saved?.value;
+  grade = saved?.checked ? checkAnswer(q,value) : null;
+  reviewOpen = Boolean(reviewOpen && q.review && grade !== null);
   const done = progress(test);
   const { section, topic } = coursePath(test);
   const backToSection = `${courseLink(test.subject)}/${encodeURIComponent(section)}/${encodeURIComponent(topic)}`;
   view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="${courseLink(test.subject)}">${esc(subjects[test.subject].name)}</a><span class="crumb-sep">/</span><a href="${backToSection}">${esc(section)}</a></div>
     <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted">${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
-    <div class="quiz-layout"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">Задание ${q.n}</span><span class="question-kind">${descriptions[q.kind]}</span></header><div class="question-body">
+    <div class="quiz-layout"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">Задание ${q.n}</span>${q.review ? `<div class="review-tabs" role="group" aria-label="Вид задания">${control('Задание','review-view','ghost small',`data-value="question" aria-pressed="${!reviewOpen}"`)}${control('Разбор','review-view','ghost small',`data-value="review" aria-pressed="${reviewOpen}" ${grade === null ? 'disabled title="Сначала проверь ответ"' : ''}`)}</div>` : `<span class="question-kind">${descriptions[q.kind]}</span>`}</header><div class="question-body">
+    ${reviewOpen ? renderReview(q) : `
     ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${q.images?.length ? `<div class="figures">${q.images.map((image,index) => `<button type="button" class="figure-button" data-action="zoom" data-value="${index}" aria-label="Увеличить изображение ${index+1}"><img src="${esc(image.src)}" alt="${esc(image.alt || 'Иллюстрация к заданию')}"></button>`).join('')}</div>` : ''}
-    <div class="answer-area" id="answer-input">${renderInput(q,value)}</div><div class="answer-actions" id="answer-actions">${answerActions(q,value)}</div></div>
+    <div class="answer-area" id="answer-input">${renderInput(q,value)}</div><div class="answer-actions" id="answer-actions">${answerActions(q,value)}</div>`}</div>
     <div class="quiz-controls">${q.n>1 ? `<a class="button outline" href="${quizLink(test,q.n-1)}">${icon('back')} Назад</a>` : '<span></span>'}${q.n<test.questions.length ? `<a class="button primary" href="${quizLink(test,q.n+1)}">Следующее ${icon('arrow')}</a>` : `<a class="button primary" href="#report/${test.id}">К сводке ${icon('arrow')}</a>`}</div></article>
     <aside class="question-nav"><details ${drawerOpen ? 'open' : ''}><summary>Задания <span class="count-label" id="done-count">${done} / ${test.questions.length}</span></summary>${bar(done,test.questions.length)}<nav class="number-grid" aria-label="Номера заданий">${test.questions.map(entry => `<a class="number ${isAnswered(entry,readAnswer(test,entry,state)?.value) ? 'answered' : ''}" data-n="${entry.n}" ${entry.n===q.n ? 'aria-current="page"' : ''} href="${quizLink(test,entry.n)}">${entry.n}</a>`).join('')}</nav></details></aside></div>`;
-  view.querySelector('details').addEventListener('toggle', event => { drawerOpen = event.target.open; });
+  view.querySelector('.question-nav details').addEventListener('toggle', event => { drawerOpen = event.target.open; });
   if (drawerOpen) {
     const current = view.querySelector('.number[aria-current]');
     const grid = current.parentElement;
     grid.scrollTop = Math.max(0,current.offsetTop - grid.offsetTop - 48);
   }
+}
+
+function renderReview(q) {
+  const entries = q.review.positions?.map(item => `<div><dt>${esc(item.id)}</dt><dd>${textBlocks(item.text)}</dd></div>`).join('');
+  const key = q.expected.length <= 3 ? q.expected.join(' / ') : q.expected[0];
+  const variants = q.expected.length > 3 ? `<details class="review-variants"><summary>Другие допустимые ответы</summary><p>${esc(q.expected.slice(1).join(' / '))}</p></details>` : '';
+  return `<section class="question-review" aria-label="Разбор задания"><p class="review-key"><strong>Ответ</strong> <span>${esc(key)}</span></p>${textBlocks(q.review.text)}${entries ? `<dl>${entries}</dl>` : ''}${q.review.note ? `<p class="review-note">${esc(q.review.note)}</p>` : ''}${variants}</section>`;
 }
 
 function answerActions(q,value) {
@@ -235,7 +253,7 @@ function answerActions(q,value) {
 
 function renderReport(test) {
   const report = makeReport(test,state);
-  const marked = test.questions.map(q => checkAnswer(q,readAnswer(test,q,state)?.value)).filter(value => value !== null);
+  const marked = test.questions.map(q => checkAnswer(withReview(q),readAnswer(test,q,state)?.value)).filter(value => value !== null);
   const missing = test.questions.filter(q => !isAnswered(q,readAnswer(test,q,state)?.value));
   view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="${quizLink(test,continueNumber(test))}">${esc(test.title)}</a></div><div class="section-title"><h1 class="page-title">Сводка</h1></div><section class="summary"><h2>${esc(test.title)}</h2><p>Заполнено ${report.answers.length} из ${report.total}</p>${bar(report.answers.length,report.total)}<p class="muted mini">${marked.length ? `Локальная проверка по ключу: ${marked.filter(Boolean).length} из ${marked.length}.` : 'Баллы появятся в НОО после сдачи работы.'}</p><div class="summary-actions">${control(`${icon('copy')} Скопировать для Dot`,'copy-report','primary',report.answers.length ? '' : 'disabled')}${control('Скачать ответы','download-report','outline',report.answers.length ? '' : 'disabled')}</div></section>
     ${report.answers.length ? `<section class="summary"><h2>Твои ответы</h2><ul>${report.answers.map(entry => `<li><a href="${quizLink(test,entry.number)}">№${entry.number} <strong>${esc(entry.answer)}</strong></a></li>`).join('')}</ul></section>` : ''}
@@ -264,7 +282,7 @@ function render() {
     if ((page==='progress' ? 'progress' : 'courses') === a.dataset.nav) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
   });
-  if (page === 'test' && test) renderQuiz(test,test.questions[Number(n)-1] || test.questions[0]);
+  if (page === 'test' && test) renderQuiz(test,withReview(test.questions[Number(n)-1] || test.questions[0]));
   else if (page === 'report' && test) renderReport(test);
   else if (page === 'progress') renderProgress();
   else if (page === 'courses' && Object.hasOwn(subjects,id)) renderCourse(id,n,topic);
@@ -274,7 +292,7 @@ function render() {
 function current() {
   const [page,id,n] = route();
   const test = tests.get(id);
-  return [test,page === 'test' ? test?.questions[Number(n)-1] || test?.questions[0] : null];
+  return [test,page === 'test' ? withReview(test?.questions[Number(n)-1] || test?.questions[0]) : null];
 }
 
 function persist() {
@@ -293,6 +311,11 @@ function write(test,q,value,redraw=true) {
 function redrawAnswer(test,q,value,redraw=true) {
   if (redraw) document.querySelector('#answer-input').innerHTML = renderInput(q,value);
   document.querySelector('#answer-actions').innerHTML = answerActions(q,value);
+  const review = document.querySelector('[data-action="review-view"][data-value="review"]');
+  if (review) {
+    review.disabled = grade === null;
+    review.title = grade === null ? 'Сначала проверь ответ' : '';
+  }
   const done = progress(test);
   const panel = document.querySelector('.question-nav');
   panel.querySelector('#done-count').textContent = `${done} / ${test.questions.length}`;
@@ -396,7 +419,24 @@ document.addEventListener('click', event => {
       if (q && value?.trim()) setUrl(q.n < test.questions.length ? quizLink(test, q.n + 1) : `#report/${test.id}`);
       break;
     case 'clear': if (q) { picked=''; activeSlot=''; keyboardMode='letters'; wordShift=true; write(test,q,q.kind==='order' ? [] : q.kind==='match' ? {} : q.kind==='multi' ? [] : ''); } break;
-    case 'check': if (q) { grade=checkAnswer(q,value); redrawAnswer(test,q,value,false); } break;
+    case 'check':
+      if (q) {
+        grade=checkAnswer(q,value);
+        if (grade !== null) {
+          saveAnswer(test,q,state,value,true);
+          persist();
+          sync?.schedule();
+        }
+        redrawAnswer(test,q,value,false);
+      }
+      break;
+    case 'review-view':
+      if (q && (id === 'question' || (q.review && readAnswer(test,q,state)?.checked))) {
+        reviewOpen = id === 'review';
+        renderQuiz(test,q);
+        showQuestionStart();
+      }
+      break;
     case 'token': {
       if (!q) break;
       const available = activeSlot || (q.kind==='order' ? String(Array.from({length:q.slots},(_,i) => !value?.[i]).indexOf(true)) : '');
@@ -477,7 +517,8 @@ function receiveCloudProgress(remote) {
   persist();
   if (!question) { render(); return; }
   const incoming = readAnswer(test, question, state);
-  if (previous?.at !== incoming?.at || previous?.value !== incoming?.value) grade = null;
+  if (reviewOpen) { render(); return; }
+  if (previous?.at !== incoming?.at || previous?.value !== incoming?.value) grade = incoming?.checked ? checkAnswer(question,incoming.value) : null;
   redrawAnswer(test, question, incoming?.value, !document.activeElement?.matches('.word-entry') && !drag);
 }
 
@@ -524,6 +565,7 @@ function showQuestionStart() {
 
 addEventListener('hashchange',() => {
   activeSlot=''; picked=''; grade=null;
+  reviewOpen=false;
   keyboardMode='letters'; wordShift=true; heldLetter=undefined; stopLetterHold();
   if (matchMedia('(max-width:650px)').matches) drawerOpen=false;
   render();

@@ -121,3 +121,20 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
 .practice-theme dialog { background: var(--panel); border-color: var(--sage-edge); }
 .practice-theme .figure-button { border-color: var(--line); }
 .practice-theme .toast { background: var(--sage-tint); border-color: var(--sage-edge); }
+
+.review-tabs { display: flex; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; }
+.review-tabs .button { min-height: 34px; padding: 4px 10px; border-radius: 7px; }
+.practice-theme .review-tabs .button[aria-pressed=true] { background: var(--sage-tint); color: var(--lime); }
+.question-review { display: grid; gap: 12px; line-height: 1.55; }
+.review-key { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; }
+.review-key span { color: var(--lime); font-weight: 710; overflow-wrap: anywhere; }
+.question-review dl { display: grid; gap: 0; margin: 0; }
+.question-review dl > div { display: grid; grid-template-columns: minmax(27px, auto) 1fr; gap: 13px; padding: 8px 0; border-top: 1px solid var(--line); }
+.question-review dt { color: var(--lime); font-weight: 690; }
+.question-review dd { margin: 0; }
+.review-note { color: var(--muted); font-size: .86rem; }
+.review-variants summary { color: var(--lime); cursor: pointer; }
+.review-variants p { margin-top: 6px; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .question-top:has(.review-tabs) { padding-block: 4px; }
+}
