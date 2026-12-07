@@ -1,0 +1,354 @@
+import './stars.js';
+import { subjects, catalog, validatePack, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, makeReport } from './data.js';
+
+const view = document.querySelector('#view');
+const modal = document.querySelector('#modal');
+const filePicker = document.querySelector('#pack-file');
+const toast = document.querySelector('#toast');
+const STORAGE = 'noo-practice-progress-v1';
+let tests = new Map();
+let state = {};
+let activeSlot = '';
+let picked = '';
+let grade = null;
+let drawerOpen = !matchMedia('(max-width: 650px)').matches;
+let drag;
+let ignoreClick = false;
+let toastTimer;
+try { state = JSON.parse(localStorage.getItem(STORAGE) || '{}'); } catch { state = {}; }
+
+const paths = {
+  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
+  bio: '<path d="M7 3c0 10 10 8 10 18M17 3c0 10-10 8-10 18M8 5h8M9 8h6M9 16h6M8 19h8"/>',
+  chem: '<path d="M9 3h6m-5 0v7l-6 9a1.2 1.2 0 0 0 1 2h14a1.2 1.2 0 0 0 1-2l-6-9V3M7 15h10m-5 2h.01m3 2h.01"/>',
+  ru: '<path d="M3 19 8 5l5 14M5 14h6m9 5-3-7-3 7m1-3h4"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+};
+const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const textBlocks = value => String(value ?? '').trim().split(/\n\s*\n/).filter(Boolean).map(block => `<p>${esc(block).replaceAll('\n','<br>')}</p>`).join('');
+const route = () => location.hash.slice(1).split('/');
+const quizLink = (test, n) => `#test/${test.id}/${n}`;
+const bar = (done,total) => `<div class="bar" role="progressbar" aria-label="Заполнено" aria-valuemin="0" aria-valuemax="${total || 1}" aria-valuenow="${done}"><span style="width:${total ? 100*done/total : 0}%"></span></div>`;
+const questionsLabel = n => `${n} ${n%100>=11 && n%100<=14 ? 'заданий' : ['заданий','задание','задания','задания','задания'][n%10] || 'заданий'}`;
+const descriptions = { multi: 'Выбор вариантов', single: 'Один вариант', order: 'Последовательность', match: 'Соответствие', number: 'Числовой ответ', word: 'Ответ словами' };
+const control = (label, action, style='outline', data='') => `<button type="button" class="button ${style}" data-action="${action}" ${data}>${label}</button>`;
+const subjectIcon = id => `<span class="subject-icon">${icon(subjects[id].icon)}</span>`;
+const arrow = () => `<span class="arrow">${icon('arrow')}</span>`;
+
+function announce(message) {
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 4200);
+}
+
+function progress(test) {
+  return test.questions.filter(q => isAnswered(q, readAnswer(test, q, state)?.value)).length;
+}
+
+function continueNumber(test) { return test.questions[state[test.id]?.last - 1]?.n || 1; }
+
+function topic(item) {
+  const loaded = tests.get(item.id);
+  const status = loaded ? `${progress(loaded)} из ${loaded.questions.length} заполнено` : item.status || 'Нужен пакет заданий';
+  const inner = `${subjectIcon(item.subject)}<div><div class="topic-subject">${esc(item.chapter)}</div><h3 class="topic-title">${esc(item.title)}</h3><div class="topic-progress">${esc(status)}</div>${loaded ? bar(progress(loaded),loaded.questions.length) : ''}</div>${loaded ? arrow() : ''}`;
+  return loaded ? `<a class="topic" data-tone="${item.subject}" href="${quizLink(loaded,continueNumber(loaded))}">${inner}</a>` : `<article class="topic pending" data-tone="${item.subject}">${inner}</article>`;
+}
+
+function renderCourses(subject) {
+  const filtered = Object.hasOwn(subjects,subject) ? subject : '';
+  const combined = [...catalog.map(item => tests.get(item.id) || item), ...[...tests.values()].filter(item => !catalog.some(entry => entry.id === item.id))];
+  const entries = filtered ? combined.filter(item => item.subject === filtered) : combined;
+  const count = [...tests.values()].reduce((sum,test) => sum + test.questions.length, 0);
+  const active = [...tests.values()].filter(test => state[test.id]?.last).sort((a,b) => Math.max(...Object.values(state[b.id].answers).map(entry => entry.at)) - Math.max(...Object.values(state[a.id].answers).map(entry => entry.at)))[0];
+  const mainAction = active ? `<a class="button primary" href="${quizLink(active,continueNumber(active))}">Продолжить ${icon('arrow')}</a>` : count ? `<a class="button primary" href="#courses/${filtered || 'bio'}">Выбрать курс ${icon('arrow')}</a>` : control(`Импортировать пакет ${icon('arrow')}`,'import','primary');
+  view.innerHTML = `${filtered ? `<div class="breadcrumbs"><a href="#courses">Все курсы</a><span class="crumb-sep">/</span>${esc(subjects[filtered].name)}</div><h1 class="page-title">${esc(subjects[filtered].name)}</h1>` : `<section class="hero"><div class="orbital" aria-hidden="true"><i class="planet"></i><i class="orbit"></i><i class="orbit o2"></i><i class="orbit o3"></i></div><div class="hero-content"><p class="eyebrow">Годовые курсы · ЕГЭ 2027</p><h1>Твоя практика<br><span class="accent">в одном месте.</span></h1><p>${count ? `${questionsLabel(count)} в твоём наборе. Открывай тему и отвечай касаниями.` : 'Загрузи пакет заданий, чтобы решать тесты с телефона и возвращаться к ним офлайн.'}</p>${mainAction}</div></section>`}
+    <section class="section" aria-labelledby="course-heading"><div class="section-title"><div><h2 id="course-heading">Курсы</h2><p>Годовая подготовка к ЕГЭ 2027</p></div></div><div class="subjects">${Object.entries(subjects).map(([id,s]) => `<button class="subject" type="button" data-action="subject" data-value="${id}" data-tone="${id}" aria-pressed="${id === filtered}">${subjectIcon(id)}<span><span class="subject-title">${esc(s.name)}</span><small>${esc(s.section)}</small></span>${arrow()}</button>`).join('')}</div></section>
+    <section class="section" aria-labelledby="topic-heading"><div class="section-title"><div><h2 id="topic-heading">${filtered ? 'Темы курса' : 'Тесты'}</h2><p>${filtered ? esc(subjects[filtered].section) : 'Задания из твоих годовых курсов'}</p></div>${filtered ? '<a href="#courses" class="button ghost small">Все темы</a>' : ''}</div><div class="topics">${entries.map(topic).join('')}</div></section>`;
+}
+
+function matchBank(q, value) {
+  const options = q.options.map(opt => `<button type="button" class="token" data-action="token" data-value="${esc(opt.id)}" data-draggable="true" aria-pressed="${picked === opt.id}">${esc(opt.id)}</button>`).join('');
+  const slots = (q.kind === 'match' ? q.rows : Array.from({length:q.slots},(_,i) => ({ id:String(i), text:'' }))).map((row, i) => {
+    const stored = value?.[row.id] || '';
+    const label = q.kind === 'match' ? row.id : String(i+1);
+    const button = `<button type="button" class="drop-slot ${stored ? 'filled' : ''} ${activeSlot === row.id ? 'active' : ''}" data-action="slot" data-slot="${esc(row.id)}" data-draggable="${Boolean(stored)}" aria-label="${esc(label)} · ${stored ? esc(stored) : 'пусто'}"><span class="slot-label">${esc(label)}</span><span>${esc(stored || '—')}</span></button>`;
+    return q.kind === 'match' ? `<div class="match-row">${button}<span>${esc(row.text)}</span></div>` : button;
+  }).join('');
+  const labels = q.options.filter(opt => opt.text).map(opt => `<li value="${Number(opt.id) || 1}">${esc(opt.text)}</li>`).join('');
+  return `<div class="sequence-stack"><div class="slot-bank ${q.kind === 'match' ? 'rows' : ''}">${slots}</div>${labels ? `<ol class="mini muted">${labels}</ol>` : ''}<div class="token-bank">${options}</div><p class="mini muted">${q.kind === 'match' ? 'Коснись буквы и цифры или перетащи цифру к букве.' : 'Касайся цифр по порядку или перетаскивай их в ячейки.'}</p></div>`;
+}
+
+function renderInput(q, value) {
+  if (q.kind === 'order' || q.kind === 'match') return matchBank(q,value);
+  if (q.kind === 'number') {
+    const keys = '1234567890' + (q.decimal ? ',−' : '');
+    return `<output class="answer-buffer" aria-label="Твой ответ">${esc(value || 'Введите ответ')}</output><div class="keypad">${[...keys].map(char => control(esc(char),'key','key',`data-value="${esc(char)}"`)).join('')}${control('⌫','erase','key','aria-label="Стереть последний символ"')}</div>`;
+  }
+  if (q.kind === 'word') return `<input class="word-entry" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ответ словами" placeholder="Напиши ответ" value="${esc(value || '')}">`;
+  const options = q.options.map(opt => {
+    const selected = q.kind === 'multi' ? value?.includes(opt.id) : value === opt.id;
+    if (!opt.text) return `<button type="button" class="token" data-action="option" data-value="${esc(opt.id)}" aria-pressed="${Boolean(selected)}">${esc(opt.id)}</button>`;
+    return `<button type="button" class="option" data-action="option" data-value="${esc(opt.id)}" aria-pressed="${Boolean(selected)}"><span class="checkbox" aria-hidden="true">${selected ? icon('check') : esc(opt.id)}</span><span class="option-text">${esc(opt.text)}</span></button>`;
+  }).join('');
+  return `<div class="${q.options.every(opt => !opt.text) ? 'token-bank' : 'option-list'}">${options}</div>`;
+}
+
+function renderQuiz(test, q) {
+  const value = readAnswer(test,q,state)?.value;
+  const done = progress(test);
+  view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="#courses/${test.subject}">${esc(subjects[test.subject].name)}</a><span class="crumb-sep">/</span><span>${esc(test.chapter)}</span></div>
+    <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted">${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
+    <div class="quiz-layout"><article class="question"><header class="question-top"><span>Задание ${q.n}</span><span class="question-kind">${descriptions[q.kind]}</span></header><div class="question-body">
+    ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${q.images?.length ? `<div class="figures">${q.images.map((image,index) => `<button type="button" class="figure-button" data-action="zoom" data-value="${index}" aria-label="Увеличить изображение ${index+1}"><img src="${esc(image.src)}" alt="${esc(image.alt || 'Иллюстрация к заданию')}"></button>`).join('')}</div>` : ''}
+    <div class="answer-area" id="answer-input">${renderInput(q,value)}</div><div class="answer-actions" id="answer-actions">${answerActions(q,value)}</div></div>
+    <div class="quiz-controls">${q.n>1 ? `<a class="button outline" href="${quizLink(test,q.n-1)}">${icon('back')} Назад</a>` : '<span></span>'}${q.n<test.questions.length ? `<a class="button primary" href="${quizLink(test,q.n+1)}">Следующее ${icon('arrow')}</a>` : `<a class="button primary" href="#report/${test.id}">К сводке ${icon('arrow')}</a>`}</div></article>
+    <aside class="question-nav"><details ${drawerOpen ? 'open' : ''}><summary>Задания <span class="count-label" id="done-count">${done} / ${test.questions.length}</span></summary>${bar(done,test.questions.length)}<nav class="number-grid" aria-label="Номера заданий">${test.questions.map(entry => `<a class="number ${isAnswered(entry,readAnswer(test,entry,state)?.value) ? 'answered' : ''}" data-n="${entry.n}" ${entry.n===q.n ? 'aria-current="page"' : ''} href="${quizLink(test,entry.n)}">${entry.n}</a>`).join('')}</nav></details></aside></div>`;
+  view.querySelector('details').addEventListener('toggle', event => { drawerOpen = event.target.open; });
+  if (drawerOpen) {
+    const current = view.querySelector('.number[aria-current]');
+    const grid = current.parentElement;
+    grid.scrollTop = Math.max(0,current.offsetTop - grid.offsetTop - 48);
+  }
+}
+
+function answerActions(q,value) {
+  return `${control('Очистить','clear','ghost small',answerText(q,value) ? '' : 'disabled')}${q.expected?.length ? control('Проверить задание','check','outline small',isAnswered(q,value) ? '' : 'disabled') : ''}<span class="feedback mini" role="status" ${grade === null ? '' : `data-state="${grade ? 'correct' : 'wrong'}"`}>${grade === null ? '' : grade ? 'Верно' : 'Пока неверно'}</span>`;
+}
+
+function renderReport(test) {
+  const report = makeReport(test,state);
+  const marked = test.questions.map(q => checkAnswer(q,readAnswer(test,q,state)?.value)).filter(value => value !== null);
+  const missing = test.questions.filter(q => !isAnswered(q,readAnswer(test,q,state)?.value));
+  view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="${quizLink(test,continueNumber(test))}">${esc(test.title)}</a></div><div class="section-title"><h1 class="page-title">Сводка</h1></div><section class="summary"><h2>${esc(test.title)}</h2><p>Заполнено ${report.answers.length} из ${report.total}</p>${bar(report.answers.length,report.total)}<p class="muted mini">${marked.length ? `Локальная проверка по ключу: ${marked.filter(Boolean).length} из ${marked.length}.` : 'Баллы появятся в НОО после сдачи работы.'}</p><div class="summary-actions">${control(`${icon('copy')} Скопировать для Dot`,'copy-report','primary',report.answers.length ? '' : 'disabled')}${control('Скачать ответы','download-report','outline',report.answers.length ? '' : 'disabled')}</div></section>
+    ${report.answers.length ? `<section class="summary"><h2>Твои ответы</h2><ul>${report.answers.map(entry => `<li><a href="${quizLink(test,entry.number)}">№${entry.number} <strong>${esc(entry.answer)}</strong></a></li>`).join('')}</ul></section>` : ''}
+    <section class="summary"><h2>К заданиям</h2>${missing.length ? `<p class="muted mini">Пропущено: ${missing.map(q=>`<a href="${quizLink(test,q.n)}">${q.n}</a>`).join(', ')}</p>` : ''}<div class="summary-actions"><a class="button outline" href="${quizLink(test,missing[0]?.n || continueNumber(test))}">Вернуться к тесту</a></div></section>`;
+}
+
+function renderProgress() {
+  const solved = [...tests.values()].reduce((acc,test) => acc+progress(test),0);
+  view.innerHTML = `<div class="section-title"><h1 class="page-title">Прогресс</h1></div><section class="help-card"><h2>${esc(questionsLabel(solved))} заполнено</h2>${tests.size ? `<div class="topics">${[...tests.values()].map(topic).join('')}</div>` : `<p class="muted">Импортируй пакет, чтобы приступить к заданиям.</p>`}<div class="summary-actions">${control('Импортировать пакет','import')}${control('Скачать резервную копию','backup','outline',tests.size ? '' : 'disabled')}</div></section><section class="help-card"><h2>На iPhone</h2><p class="install-copy">Открой сайт в Safari и выбери «Поделиться» → «На экран Домой». Открой приложение с иконки и импортируй пакет на этом устройстве. После импорта задания, рисунки и прогресс будут доступны офлайн.</p></section><section class="help-card"><h2>Перенос в NOO через Dot</h2><p class="install-copy">В сводке теста нажми «Скопировать для Dot» и вставь текст в чат Dot. Пакет связывает каждый ответ с конкретным номером и страницей задания. Для переноса прогресса на другое устройство скачай резервную копию и импортируй её там.</p></section>`;
+}
+
+function render() {
+  const [page,id,n] = route();
+  const test = tests.get(id);
+  document.querySelectorAll('[data-nav]').forEach(a => {
+    if ((page==='progress' ? 'progress' : 'courses') === a.dataset.nav) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  });
+  if (page === 'test' && test) renderQuiz(test,test.questions[Number(n)-1] || test.questions[0]);
+  else if (page === 'report' && test) renderReport(test);
+  else if (page === 'progress') renderProgress();
+  else renderCourses(id);
+}
+
+function current() {
+  const [page,id,n] = route();
+  const test = tests.get(id);
+  return [test,page === 'test' ? test?.questions[Number(n)-1] || test?.questions[0] : null];
+}
+
+function persist() {
+  try { localStorage.setItem(STORAGE,JSON.stringify(state)); }
+  catch { announce('Браузер не смог сохранить прогресс. Скачай резервную копию.'); }
+}
+
+function write(test,q,value,redraw=true) {
+  saveAnswer(test,q,state,value);
+  grade = null;
+  persist();
+  redrawAnswer(test,q,value,redraw);
+}
+
+function redrawAnswer(test,q,value,redraw=true) {
+  if (redraw) document.querySelector('#answer-input').innerHTML = renderInput(q,value);
+  document.querySelector('#answer-actions').innerHTML = answerActions(q,value);
+  const done = progress(test);
+  const panel = document.querySelector('.question-nav');
+  panel.querySelector('#done-count').textContent = `${done} / ${test.questions.length}`;
+  panel.querySelector('.bar').outerHTML = bar(done,test.questions.length);
+  panel.querySelector(`[data-n="${q.n}"]`).classList.toggle('answered', Boolean(isAnswered(q,value)));
+}
+
+function applySlot(test,q,id,token,from = '') {
+  const old = readAnswer(test,q,state)?.value;
+  const values = q.kind === 'order' ? Array.from({length:q.slots},(_,i) => old?.[i] || '') : {...old};
+  if (from && from !== id) values[from] = q.kind === 'order' ? values[id] || '' : '';
+  if (q.kind === 'order' && token) {
+    const previous = values.indexOf(token);
+    if (previous !== -1 && String(previous) !== id) values[previous] = values[id] || '';
+  }
+  values[id] = token;
+  activeSlot = '';
+  picked = '';
+  write(test,q,values);
+}
+
+function openDialog(title,content) {
+  modal.innerHTML = `<div class="dialog-header"><strong>${esc(title)}</strong>${control('Закрыть','close','outline small')}</div>${content}`;
+  if (!modal.open) modal.showModal();
+}
+
+function download(name,value) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+  const link = document.createElement('a');
+  link.download = name;
+  link.href = url;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url),2000);
+}
+
+function dotText(report) {
+  return `Dot, перенеси мои ответы в черновик работы НОО. Открой sourceLesson через соответствующий годовой курс, затем «К работе». Сверь тему и sourceWork. Для каждой строки открой её url, сверь номер в сетке и введи ровно мой answer в поле ответа. Сохрани как черновик по интерфейсу НОО. Пропущенные номера не заполняй. При несовпадении ссылки, номера или существующем отличающемся ответе остановись и скажи, что увидел. Не сдавай работу и не нажимай «Завершить», «Отправить» или «Сдать». Сверь сохранённые значения и сообщи список перенесённых номеров.\n\n${JSON.stringify(report,null,2)}`;
+}
+
+async function copyReport(test) {
+  const message = dotText(makeReport(test,state));
+  try { await navigator.clipboard.writeText(message); announce('Ответы и инструкция для Dot скопированы.'); }
+  catch { openDialog('Ответы для Dot','<textarea aria-label="Текст для Dot" readonly></textarea>'); modal.querySelector('textarea').value = message; modal.querySelector('textarea').select(); }
+}
+
+function setUrl(hash) { location.hash = hash; }
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('[data-action]');
+  if (!button || ignoreClick) return;
+  const { action, value: id, slot } = button.dataset;
+  const [test,q] = current();
+  const value = q && readAnswer(test,q,state)?.value;
+  switch (action) {
+    case 'import': filePicker.click(); break;
+    case 'subject': setUrl(`courses/${id}`); break;
+    case 'close': modal.close(); break;
+    case 'backup': download('NOO-резервная-копия.json',{version:1,tests:[...tests.values()],progress:state}); break;
+    case 'copy-report': if (test) void copyReport(test); break;
+    case 'download-report': if (test) download(`NOO-${test.id}-answers.json`,makeReport(test,state)); break;
+    case 'zoom': if (q) { const image=q.images[Number(id)]; openDialog('Иллюстрация',`<img src="${esc(image.src)}" alt="${esc(image.alt)}">`); } break;
+    case 'option': {
+      if (!q) break;
+      if (q.kind === 'single') write(test,q,value === id ? '' : id);
+      else {
+        const selected = new Set(value || []);
+        if (selected.has(id)) selected.delete(id); else selected.add(id);
+        write(test,q,q.options.map(opt => opt.id).filter(opt => selected.has(opt)));
+      }
+      document.querySelectorAll('[data-action="option"]').forEach(el => { if (el.dataset.value === id) el.focus({preventScroll:true}); });
+      break;
+    }
+    case 'key': if (q) write(test,q,(value || '').concat(id === '−' ? '-' : id).slice(0,20)); break;
+    case 'erase': if (q) write(test,q,(value || '').slice(0,-1)); break;
+    case 'clear': if (q) { picked=''; activeSlot=''; write(test,q,q.kind==='order' ? [] : q.kind==='match' ? {} : q.kind==='multi' ? [] : ''); } break;
+    case 'check': if (q) { grade=checkAnswer(q,value); redrawAnswer(test,q,value,false); } break;
+    case 'token': {
+      if (!q) break;
+      const available = activeSlot || (q.kind==='order' ? String(Array.from({length:q.slots},(_,i) => !value?.[i]).indexOf(true)) : '');
+      if (available && available !== '-1') applySlot(test,q,available,id);
+      else { picked=picked===id ? '' : id; redrawAnswer(test,q,value); }
+      break;
+    }
+    case 'slot':
+      if (!q) break;
+      if (picked) applySlot(test,q,slot,picked);
+      else if (activeSlot===slot) applySlot(test,q,slot,'');
+      else { activeSlot=slot; redrawAnswer(test,q,value); }
+      break;
+  }
+});
+
+document.addEventListener('pointerdown', event => {
+  const el = event.target.closest('[data-draggable="true"]');
+  if (!el || event.button!==0) return;
+  const [test,q] = current();
+  const from = el.dataset.slot || '';
+  const value = from ? readAnswer(test,q,state)?.value?.[from] : el.dataset.value;
+  if (value) drag = { startX:event.clientX, startY:event.clientY, value, from, pointer:event.pointerId, moved:false };
+});
+document.addEventListener('pointermove', event => {
+  if (!drag || drag.pointer !== event.pointerId) return;
+  drag.moved ||= Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY)>8;
+  if (!drag.moved) return;
+  document.querySelector('.drop-slot.over')?.classList.remove('over');
+  document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-slot]')?.classList.add('over');
+});
+document.addEventListener('pointerup', event => {
+  if (!drag || drag.pointer !== event.pointerId) return;
+  const target = document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-slot]');
+  document.querySelector('.drop-slot.over')?.classList.remove('over');
+  if (drag.moved) {
+    ignoreClick=true;
+    setTimeout(() => { ignoreClick=false; },0);
+    const [test,q]=current();
+    if (q && target) applySlot(test,q,target.dataset.slot,drag.value,drag.from);
+  }
+  drag=undefined;
+});
+document.addEventListener('pointercancel',() => { drag=undefined; document.querySelector('.drop-slot.over')?.classList.remove('over'); });
+document.addEventListener('input',event => {
+  if (!event.target.classList.contains('word-entry')) return;
+  const [test,q] = current();
+  write(test,q,event.target.value,false);
+});
+
+function mergeProgress(imported) {
+  if (!imported || typeof imported !== 'object') return;
+  for (const [id,test] of tests) {
+    const restored=imported[id];
+    if (!restored?.answers || typeof restored.answers !== 'object') continue;
+    state[id] ??= {answers:{}};
+    for (const q of test.questions) {
+      const key=q.source.split('/').at(-1);
+      const entry=restored.answers[key];
+      if (entry && Number.isFinite(entry.at) && (state[id].answers[key]?.at || 0)<entry.at) state[id].answers[key]=entry;
+    }
+    if (!state[id].last && test.questions[restored.last-1]) state[id].last=restored.last;
+  }
+  persist();
+}
+
+filePicker.addEventListener('change',async () => {
+  const file = filePicker.files[0];
+  filePicker.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 80*1024*1024) throw Error('Размер пакета превышает 80 МБ.');
+    const pack = validatePack(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
+    await storeTests(pack.tests);
+    for (const test of pack.tests) tests.set(test.id,test);
+    mergeProgress(pack.progress);
+    if (route()[0] !== 'progress') setUrl('courses');
+    render();
+    announce('Пакет заданий сохранён на устройстве.');
+  } catch (error) { announce(error.message || 'Ошибка импорта.'); }
+});
+
+addEventListener('hashchange',() => {
+  activeSlot=''; picked=''; grade=null;
+  if (matchMedia('(max-width:650px)').matches) drawerOpen=false;
+  render(); window.scrollTo(0,0); view.focus({preventScroll:true});
+});
+addEventListener('storage',event => {
+  if (event.key===STORAGE && event.newValue) { try { state=JSON.parse(event.newValue); render(); } catch { /* leave current progress */ } }
+});
+
+const offline = document.querySelector('#offline');
+function showOffline(ready=false) {
+  offline.dataset.ready=String(ready);
+  offline.lastElementChild.textContent = !navigator.onLine ? 'Офлайн' : ready ? 'Офлайн готов' : 'Онлайн';
+}
+showOffline();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+    showOffline(true);
+    addEventListener('online',()=>showOffline(true));
+  }).catch(()=>showOffline());
+}
+addEventListener('offline',()=>showOffline(offline.dataset.ready==='true'));
+render();
+try { tests = new Map((await savedTests()).map(test => [test.id,test])); render(); }
+catch { announce('Браузер не смог открыть хранилище тестов.'); }

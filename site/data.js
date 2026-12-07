@@ -1,0 +1,100 @@
+export const subjects = {
+  bio: { name: 'Биология', section: 'Анатомия и физиология человека', icon: 'bio' },
+  chem: { name: 'Химия', section: 'Органическая химия', icon: 'chem' },
+  ru: { name: 'Русский язык', section: 'Работа с текстом', icon: 'ru' },
+};
+
+export const catalog = [
+  { id: 'analyzers', subject: 'bio', title: 'Анализаторы', chapter: 'Анатомия и физиология человека' },
+  { id: 'body', subject: 'bio', title: 'Опорно-двигательный аппарат и покровы', chapter: 'Тема 31 · Анатомия и физиология человека', status: 'В разделе пока нет тестовых материалов' },
+  { id: 'redox', subject: 'chem', title: 'ОВР в органической химии', chapter: 'Блок 32 · Органическая химия', status: 'В блоке нет отдельного теста' },
+  { id: 'alkenes', subject: 'chem', title: 'Алкены', chapter: 'Блок 33 · Органическая химия' },
+  { id: 'russian', subject: 'ru', title: 'Задание 1', chapter: 'Теория 33 · Работа с текстом' },
+];
+
+const kinds = ['multi', 'single', 'order', 'match', 'number', 'word'];
+const raster = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const idPattern = /^[a-z0-9][a-z0-9-]{0,80}$/;
+const isLabel = value => typeof value === 'string' && value.trim().length > 0;
+const isSource = (value, path) => typeof value === 'string' && value.startsWith('https://noo-school.ru/' + path);
+const choices = list => Array.isArray(list) && list.length > 0 && list.every(entry => isLabel(entry.id) && typeof entry.text === 'string') && new Set(list.map(entry => entry.id)).size === list.length;
+
+export function validatePack(pack) {
+  if (pack?.version !== 1 || !Array.isArray(pack.tests) || !pack.tests.length || pack.tests.length > 100) throw Error('Файл должен содержать тесты в формате NOO v1.');
+  const ids = new Set();
+  for (const test of pack.tests) {
+    if (!idPattern.test(test.id) || ids.has(test.id) || !Object.hasOwn(subjects, test.subject) || !isLabel(test.title) || !isLabel(test.chapter) || !isSource(test.sourceWork, 'assigned-works/') || !isSource(test.sourceLesson, 'courses/') || !Array.isArray(test.questions) || !test.questions.length || test.questions.length > 500) throw Error(`Проверь данные теста «${test.title || 'без названия'}».`);
+    ids.add(test.id);
+    const links = new Set();
+    for (const [index, q] of test.questions.entries()) {
+      const validImages = !q.images || Array.isArray(q.images) && q.images.every(im => raster.test(im.src) && typeof im.alt === 'string');
+      const hasOptions = ['multi','single','order','match'].includes(q.kind);
+      if (q.n !== index + 1 || !kinds.includes(q.kind) || (!isLabel(q.prompt) && !q.images?.length) || !isSource(q.source, 'assigned-works/') || !q.source.startsWith(test.sourceWork + '/') || links.has(q.source) || !validImages || (hasOptions && !choices(q.options)) || (q.kind === 'match' && !choices(q.rows)) || (q.kind === 'order' && (!Number.isInteger(q.slots) || q.slots < 2 || q.slots > q.options.length)) || (q.expected != null && (!Array.isArray(q.expected) || !q.expected.length || !q.expected.every(isLabel)))) throw Error(`Проверь задание №${index + 1} теста «${test.title}».`);
+      links.add(q.source);
+    }
+  }
+  return pack;
+}
+
+const key = q => q.source.split('/').at(-1);
+export function readAnswer(test, q, state) { return state[test.id]?.answers?.[key(q)]; }
+export function saveAnswer(test, q, state, value) {
+  state[test.id] ??= { answers: {} };
+  state[test.id].answers[key(q)] = { value, at: Date.now() };
+  state[test.id].last = q.n;
+}
+
+export function answerText(q, value) {
+  if (q.kind === 'match') return q.rows.map(row => value?.[row.id] || '').join('');
+  if (Array.isArray(value)) return value.filter(Boolean).join('');
+  return String(value ?? '').trim();
+}
+
+export function isAnswered(q, value) {
+  if (q.kind === 'match') return q.rows.every(row => value?.[row.id]);
+  if (q.kind === 'order') return value?.filter(Boolean).length === q.slots;
+  return Boolean(answerText(q, value));
+}
+
+const normalized = text => String(text).toLocaleLowerCase('ru').replace(/\s+/g,'').replace(',', '.');
+export function checkAnswer(q, value) {
+  if (!q.expected?.length || !isAnswered(q, value)) return null;
+  const actual = normalized(answerText(q, value));
+  const ordered = s => [...s].sort().join('');
+  return q.expected.some(entry => q.kind === 'multi' ? ordered(normalized(entry)) === ordered(actual) : normalized(entry) === actual);
+}
+
+const database = new Promise((resolve, reject) => {
+  const request = indexedDB.open('noo-practice', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('tests', { keyPath: 'id' });
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+export async function savedTests() {
+  const db = await database;
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('tests').objectStore('tests').getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function storeTests(tests) {
+  const db = await database;
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('tests', 'readwrite');
+    for (const test of tests) transaction.objectStore('tests').put(test);
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+export function makeReport(test, state) {
+  const answers = [];
+  for (const q of test.questions) {
+    const value = readAnswer(test, q, state)?.value;
+    if (isAnswered(q, value)) answers.push({ number: q.n, url: q.source, answer: answerText(q, value) });
+  }
+  return { format: 'noo-practice-answers-v1', course: subjects[test.subject].name, chapter: test.chapter, test: test.title, sourceLesson: test.sourceLesson, sourceWork: test.sourceWork, total: test.questions.length, answers };
+}
