@@ -32,6 +32,7 @@ async function progressApi(request, bucket, key) {
     return json({ state: saved ? await saved.json() : {} });
   }
   if (request.method !== 'POST') return json({ error: 'method' }, 405);
+  if (!request.headers.get('Content-Type')?.startsWith('application/json')) return json({ error: 'type' }, 415);
   const body = await request.text();
   if (body.length > 3 * 1024 * 1024) return json({ error: 'size' }, 413);
   let incoming;
