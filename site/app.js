@@ -157,7 +157,7 @@ function renderQuiz(test, q) {
   const backToSection = `${courseLink(test.subject)}/${encodeURIComponent(section)}/${encodeURIComponent(topic)}`;
   view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="${courseLink(test.subject)}">${esc(subjects[test.subject].name)}</a><span class="crumb-sep">/</span><a href="${backToSection}">${esc(section)}</a></div>
     <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted">${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
-    <div class="quiz-layout"><article class="question"><header class="question-top"><span>Задание ${q.n}</span><span class="question-kind">${descriptions[q.kind]}</span></header><div class="question-body">
+    <div class="quiz-layout"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">Задание ${q.n}</span><span class="question-kind">${descriptions[q.kind]}</span></header><div class="question-body">
     ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${q.images?.length ? `<div class="figures">${q.images.map((image,index) => `<button type="button" class="figure-button" data-action="zoom" data-value="${index}" aria-label="Увеличить изображение ${index+1}"><img src="${esc(image.src)}" alt="${esc(image.alt || 'Иллюстрация к заданию')}"></button>`).join('')}</div>` : ''}
     <div class="answer-area" id="answer-input">${renderInput(q,value)}</div><div class="answer-actions" id="answer-actions">${answerActions(q,value)}</div></div>
     <div class="quiz-controls">${q.n>1 ? `<a class="button outline" href="${quizLink(test,q.n-1)}">${icon('back')} Назад</a>` : '<span></span>'}${q.n<test.questions.length ? `<a class="button primary" href="${quizLink(test,q.n+1)}">Следующее ${icon('arrow')}</a>` : `<a class="button primary" href="#report/${test.id}">К сводке ${icon('arrow')}</a>`}</div></article>
@@ -435,10 +435,23 @@ filePicker.addEventListener('change',async () => {
   } catch (error) { announce(error.message || 'Ошибка импорта.'); }
 });
 
+function showQuestionStart() {
+  if (!matchMedia('(max-width: 650px)').matches) return false;
+  const question = view.querySelector('.question');
+  if (!question) return false;
+  question.focus({ preventScroll: true });
+  question.scrollIntoView({ block: 'start' });
+  return true;
+}
+
 addEventListener('hashchange',() => {
   activeSlot=''; picked=''; grade=null;
   if (matchMedia('(max-width:650px)').matches) drawerOpen=false;
-  render(); window.scrollTo(0,0); view.focus({preventScroll:true});
+  render();
+  if (!showQuestionStart()) {
+    window.scrollTo(0,0);
+    view.focus({preventScroll:true});
+  }
 });
 addEventListener('storage',event => {
   if (event.key===STORAGE && event.newValue) { try { receiveCloudProgress(JSON.parse(event.newValue)); } catch { /* leave current progress */ } }
@@ -475,6 +488,7 @@ try {
   }
 } catch (error) { announce(error.message || 'Браузер не смог открыть хранилище тестов.'); }
 render();
+showQuestionStart();
 if (cloudEnabled) sync = startSync({
   readState: () => state,
   listTests: () => new Map(tests),

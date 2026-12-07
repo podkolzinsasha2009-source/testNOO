@@ -33,6 +33,8 @@ main{flex:1;padding-block:32px 55px;outline:none}footer{display:flex;justify-con
 .course-archive > .course-theme + .course-theme { margin-top: 7px; }
 html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action: manipulation; }
 @media (max-width: 650px) {
+  .quiz-layout { min-block-size: 100svh; align-content: start; }
+  .question { scroll-margin-block-start: 8px; }
   .course-header { margin-bottom: 18px; }
   .course-branch { margin-inline: 14px 8px; padding-left: 7px; }
   .course-section > summary { padding-inline: 10px; font-size: 1rem; }
