@@ -31,6 +31,7 @@ main{flex:1;padding-block:32px 55px;outline:none}footer{display:flex;justify-con
 .course-archive { border-top: 1px solid var(--line); }
 .course-archive > summary { color: var(--muted); }
 .course-archive > .course-theme + .course-theme { margin-top: 7px; }
+html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action: manipulation; }
 @media (max-width: 650px) {
   .course-header { margin-bottom: 18px; }
   .course-branch { margin-inline: 14px 8px; padding-left: 7px; }
