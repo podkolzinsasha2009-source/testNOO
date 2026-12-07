@@ -65,7 +65,7 @@ function renderCourses(subject) {
   const count = [...tests.values()].reduce((sum,test) => sum + test.questions.length, 0);
   const active = [...tests.values()].filter(test => state[test.id]?.last).sort((a,b) => Math.max(...Object.values(state[b.id].answers).map(entry => entry.at)) - Math.max(...Object.values(state[a.id].answers).map(entry => entry.at)))[0];
   const mainAction = active ? `<a class="button primary" href="${quizLink(active,continueNumber(active))}">Продолжить ${icon('arrow')}</a>` : count ? `<a class="button primary" href="#courses/${filtered || 'bio'}">Выбрать курс ${icon('arrow')}</a>` : control(`Импортировать пакет ${icon('arrow')}`,'import','primary');
-  view.innerHTML = `${filtered ? `<div class="breadcrumbs"><a href="#courses">Все курсы</a><span class="crumb-sep">/</span>${esc(subjects[filtered].name)}</div><h1 class="page-title">${esc(subjects[filtered].name)}</h1>` : `<section class="hero"><div class="orbital" aria-hidden="true"><i class="planet"></i><i class="orbit"></i><i class="orbit o2"></i><i class="orbit o3"></i></div><div class="hero-content"><p class="eyebrow">Годовые курсы · ЕГЭ 2027</p><h1>Твоя практика<br><span class="accent">в одном месте.</span></h1><p>${count ? `${questionsLabel(count)} в твоём наборе. Открывай тему и отвечай касаниями.` : 'Загрузи пакет заданий, чтобы решать тесты с телефона и возвращаться к ним офлайн.'}</p>${mainAction}</div></section>`}
+  view.innerHTML = `${filtered ? `<div class="breadcrumbs"><a href="#courses">Все курсы</a><span class="crumb-sep">/</span>${esc(subjects[filtered].name)}</div><h1 class="page-title">${esc(subjects[filtered].name)}</h1>` : `<section class="hero"><div class="orbital" aria-hidden="true"><i class="planet"></i><i class="orbit"></i><i class="orbit o2"></i><i class="orbit o3"></i></div><div class="hero-content"><p class="eyebrow">Годовые курсы · ЕГЭ 2027</p><h1>Тесты ЕГЭ<br><span class="accent">из твоих курсов</span></h1><p>${count ? `${questionsLabel(count)} в твоём наборе. Открывай тему и отвечай касаниями.` : 'Загрузи пакет заданий, чтобы решать тесты с телефона и возвращаться к ним офлайн.'}</p>${mainAction}</div></section>`}
     <section class="section" aria-labelledby="course-heading"><div class="section-title"><div><h2 id="course-heading">Курсы</h2><p>Годовая подготовка к ЕГЭ 2027</p></div></div><div class="subjects">${Object.entries(subjects).map(([id,s]) => `<button class="subject" type="button" data-action="subject" data-value="${id}" data-tone="${id}" aria-pressed="${id === filtered}">${subjectIcon(id)}<span><span class="subject-title">${esc(s.name)}</span><small>${esc(s.section)}</small></span>${arrow()}</button>`).join('')}</div></section>
     <section class="section" aria-labelledby="topic-heading"><div class="section-title"><div><h2 id="topic-heading">${filtered ? 'Темы курса' : 'Тесты'}</h2><p>${filtered ? esc(subjects[filtered].section) : 'Задания из твоих годовых курсов'}</p></div>${filtered ? '<a href="#courses" class="button ghost small">Все темы</a>' : ''}</div><div class="topics">${entries.map(topic).join('')}</div></section>`;
 }
@@ -74,7 +74,7 @@ function matchBank(q, value) {
   const options = q.options.map(opt => `<button type="button" class="token" data-action="token" data-value="${esc(opt.id)}" data-draggable="true" aria-pressed="${picked === opt.id}">${esc(opt.id)}</button>`).join('');
   const slots = (q.kind === 'match' ? q.rows : Array.from({length:q.slots},(_,i) => ({ id:String(i), text:'' }))).map((row, i) => {
     const stored = value?.[row.id] || '';
-    const label = q.kind === 'match' ? row.id : String(i+1);
+    const label = q.kind === 'match' ? (row.label || row.id) : String(i+1);
     const button = `<button type="button" class="drop-slot ${stored ? 'filled' : ''} ${activeSlot === row.id ? 'active' : ''}" data-action="slot" data-slot="${esc(row.id)}" data-draggable="${Boolean(stored)}" aria-label="${esc(label)} · ${stored ? esc(stored) : 'пусто'}"><span class="slot-label">${esc(label)}</span><span>${esc(stored || '—')}</span></button>`;
     return q.kind === 'match' ? `<div class="match-row">${button}<span>${esc(row.text)}</span></div>` : button;
   }).join('');
@@ -88,7 +88,12 @@ function renderInput(q, value) {
     const keys = '1234567890' + (q.decimal ? ',−' : '');
     return `<output class="answer-buffer" aria-label="Твой ответ">${esc(value || 'Введите ответ')}</output><div class="keypad">${[...keys].map(char => control(esc(char),'key','key',`data-value="${esc(char)}"`)).join('')}${control('⌫','erase','key','aria-label="Стереть последний символ"')}</div>`;
   }
-  if (q.kind === 'word') return `<input class="word-entry" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ответ словами" placeholder="Напиши ответ" value="${esc(value || '')}">`;
+  if (q.kind === 'word') {
+    if (!matchMedia('(pointer: coarse)').matches) return `<input class="word-entry" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ответ словами" placeholder="Напиши ответ" value="${esc(value || '')}">`;
+    const letters = ['йцукенгшщзх','фывапролджэ','ячсмитьбюёъ'];
+    const key = (label,char,aria='') => control(esc(label),'word-key','letter-key',`data-value="${esc(char)}" ${aria}`);
+    return `<output id="word-buffer" class="answer-buffer" aria-label="Ответ словами">${esc(value || 'Введите ответ')}</output><div class="letter-keyboard" aria-label="Русская клавиатура">${letters.map(row => `<div class="letter-row">${[...row].map(char => key(char,char)).join('')}</div>`).join('')}<div class="letter-actions">${key('–','-','aria-label="Дефис"')}${key('Пробел',' ')}${key('⌫','⌫','aria-label="Стереть последний символ"')}</div></div>`;
+  }
   const options = q.options.map(opt => {
     const selected = q.kind === 'multi' ? value?.includes(opt.id) : value === opt.id;
     if (!opt.text) return `<button type="button" class="token" data-action="option" data-value="${esc(opt.id)}" aria-pressed="${Boolean(selected)}">${esc(opt.id)}</button>`;
@@ -229,7 +234,17 @@ document.addEventListener('click', event => {
     case 'backup': download('NOO-резервная-копия.json',{version:1,tests:[...tests.values()],progress:state}); break;
     case 'copy-report': if (test) void copyReport(test); break;
     case 'download-report': if (test) download(`NOO-${test.id}-answers.json`,makeReport(test,state)); break;
-    case 'zoom': if (q) { const image=q.images[Number(id)]; openDialog('Иллюстрация',`<img src="${esc(image.src)}" alt="${esc(image.alt)}">`); } break;
+    case 'zoom': {
+      if (!q) break;
+      const image = q.images[Number(id)];
+      openDialog('Иллюстрация',`<div class="zoom-controls">${control('Уменьшить','zoom-size','outline small','data-value="-50"')}${control('Увеличить','zoom-size','outline small','data-value="50"')}</div><div class="image-scroll" tabindex="0" aria-label="Просмотр увеличенного рисунка"><img src="${esc(image.src)}" alt="${esc(image.alt)}" style="width:100%"></div>`);
+      break;
+    }
+    case 'zoom-size': {
+      const zooImage = modal.querySelector('.image-scroll img');
+      if (zooImage) zooImage.style.width = `${Math.max(100,Math.min(350,parseInt(zooImage.style.width,10)+Number(id)))}%`;
+      break;
+    }
     case 'option': {
       if (!q) break;
       if (q.kind === 'single') write(test,q,value === id ? '' : id);
@@ -243,6 +258,14 @@ document.addEventListener('click', event => {
     }
     case 'key': if (q) write(test,q,(value || '').concat(id === '−' ? '-' : id).slice(0,20)); break;
     case 'erase': if (q) write(test,q,(value || '').slice(0,-1)); break;
+    case 'word-key': {
+      if (!q) break;
+      const old = value || '';
+      const next = id === '⌫' ? old.slice(0,-1) : (old + id).slice(0,200);
+      write(test,q,next,false);
+      document.querySelector('#word-buffer').textContent = next || 'Введите ответ';
+      break;
+    }
     case 'clear': if (q) { picked=''; activeSlot=''; write(test,q,q.kind==='order' ? [] : q.kind==='match' ? {} : q.kind==='multi' ? [] : ''); } break;
     case 'check': if (q) { grade=checkAnswer(q,value); redrawAnswer(test,q,value,false); } break;
     case 'token': {
