@@ -5,31 +5,41 @@ export const subjects = {
 };
 
 export const catalog = [
-  { id: 'analyzers', subject: 'bio', title: 'Анализаторы', chapter: 'Анатомия и физиология человека' },
+  { id: 'analyzers', subject: 'bio', title: 'Анализаторы', workTitle: 'Тест по анализаторам', chapter: 'Анатомия и физиология человека' },
   { id: 'body', subject: 'bio', title: 'Опорно-двигательный аппарат и покровы', chapter: 'Тема 31 · Анатомия и физиология человека', status: 'В разделе пока нет тестовых материалов' },
   { id: 'redox', subject: 'chem', title: 'ОВР в органической химии', chapter: 'Блок 32 · Органическая химия', status: 'В блоке нет отдельного теста' },
-  { id: 'alkenes', subject: 'chem', title: 'Алкены', chapter: 'Блок 33 · Органическая химия' },
-  { id: 'russian', subject: 'ru', title: 'Задание 1', chapter: 'Теория 33 · Работа с текстом' },
+  { id: 'alkenes', subject: 'chem', title: 'Алкены', workTitle: 'Основной тест', chapter: 'Блок 33 · Органическая химия' },
+  { id: 'russian', subject: 'ru', title: 'Задание 1', workTitle: 'Тест к заданию 1', chapter: 'Теория 33 · Работа с текстом' },
 ];
 
 const kinds = ['multi', 'single', 'order', 'match', 'number', 'word'];
 const raster = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
-const idPattern = /^[a-z0-9][a-z0-9-]{0,80}$/;
+const idPattern = /^(?!(?:constructor|prototype)$)[a-z0-9][a-z0-9-]{0,80}$/;
 const isLabel = value => typeof value === 'string' && value.trim().length > 0;
 const isSource = (value, path) => typeof value === 'string' && value.startsWith('https://noo-school.ru/' + path);
 const choices = list => Array.isArray(list) && list.length > 0 && list.every(entry => isLabel(entry.id) && typeof entry.text === 'string') && new Set(list.map(entry => entry.id)).size === list.length;
+
+export function coursePath(test) {
+  const [chapter, sectionName] = test.chapter.split(/\s+·\s+/, 2);
+  const path = chapter.split(/\s*(?:→|›)\s*/).filter(Boolean);
+  if (/^годовой курс/i.test(path[0]) && path.length > 1) path.shift();
+  const section = test.section?.trim() || sectionName || path[0] || subjects[test.subject].section;
+  const topic = test.topic?.trim() || path.slice(1).join(' → ') || (sectionName ? `${chapter}. ${test.title}` : test.title);
+  return { section, topic };
+}
 
 export function validatePack(pack) {
   if (pack?.version !== 1 || !Array.isArray(pack.tests) || !pack.tests.length || pack.tests.length > 100) throw Error('Файл должен содержать тесты в формате NOO v1.');
   const ids = new Set();
   for (const test of pack.tests) {
     if (!idPattern.test(test.id) || ids.has(test.id) || !Object.hasOwn(subjects, test.subject) || !isLabel(test.title) || !isLabel(test.chapter) || !isSource(test.sourceWork, 'assigned-works/') || !isSource(test.sourceLesson, 'courses/') || !Array.isArray(test.questions) || !test.questions.length || test.questions.length > 500) throw Error(`Проверь данные теста «${test.title || 'без названия'}».`);
+    if (['section', 'topic', 'workTitle'].some(field => test[field] != null && !isLabel(test[field]))) throw Error(`Проверь раздел и тему теста «${test.title}».`);
     ids.add(test.id);
     const links = new Set();
     for (const [index, q] of test.questions.entries()) {
       const validImages = !q.images || Array.isArray(q.images) && q.images.every(im => raster.test(im.src) && typeof im.alt === 'string');
       const hasOptions = ['multi','single','order','match'].includes(q.kind);
-      if (q.n !== index + 1 || !kinds.includes(q.kind) || (!isLabel(q.prompt) && !q.images?.length) || !isSource(q.source, 'assigned-works/') || !q.source.startsWith(test.sourceWork + '/') || links.has(q.source) || !validImages || (hasOptions && !choices(q.options)) || (q.kind === 'match' && !choices(q.rows)) || (q.kind === 'order' && (!Number.isInteger(q.slots) || q.slots < 2 || q.slots > q.options.length)) || (q.expected != null && (!Array.isArray(q.expected) || !q.expected.length || !q.expected.every(isLabel)))) throw Error(`Проверь задание №${index + 1} теста «${test.title}».`);
+      if (q.n !== index + 1 || !kinds.includes(q.kind) || (!isLabel(q.prompt) && !q.images?.length) || !isSource(q.source, 'assigned-works/') || !q.source.startsWith(test.sourceWork + '/') || !/^[A-Za-z0-9-]+$/.test(q.source.slice(test.sourceWork.length + 1)) || links.has(q.source) || !validImages || (hasOptions && !choices(q.options)) || (q.kind === 'match' && !choices(q.rows)) || (q.kind === 'order' && (!Number.isInteger(q.slots) || q.slots < 2 || q.slots > q.options.length)) || (q.expected != null && (!Array.isArray(q.expected) || !q.expected.length || !q.expected.every(isLabel)))) throw Error(`Проверь задание №${index + 1} теста «${test.title}».`);
       links.add(q.source);
     }
   }

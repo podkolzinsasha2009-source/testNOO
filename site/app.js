@@ -1,5 +1,6 @@
 import './stars.js';
-import { subjects, catalog, validatePack, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, makeReport } from './data.js';
+import { subjects, catalog, coursePath, validatePack, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, makeReport } from './data.js';
+import { startSync, mergeAnswers } from './sync.js';
 
 const view = document.querySelector('#view');
 const modal = document.querySelector('#modal');
@@ -15,11 +16,14 @@ let drawerOpen = !matchMedia('(max-width: 650px)').matches;
 let drag;
 let ignoreClick = false;
 let toastTimer;
+let sync;
 try { state = JSON.parse(localStorage.getItem(STORAGE) || '{}'); } catch { state = {}; }
 
 const paths = {
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  file: '<path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5"/>',
   bio: '<path d="M7 3c0 10 10 8 10 18M17 3c0 10-10 8-10 18M8 5h8M9 8h6M9 16h6M8 19h8"/>',
   chem: '<path d="M9 3h6m-5 0v7l-6 9a1.2 1.2 0 0 0 1 2h14a1.2 1.2 0 0 0 1-2l-6-9V3M7 15h10m-5 2h.01m3 2h.01"/>',
   ru: '<path d="M3 19 8 5l5 14M5 14h6m9 5-3-7-3 7m1-3h4"/>',
@@ -31,8 +35,11 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp
 const textBlocks = value => String(value ?? '').trim().split(/\n\s*\n/).filter(Boolean).map(block => `<p>${esc(block).replaceAll('\n','<br>')}</p>`).join('');
 const route = () => location.hash.slice(1).split('/');
 const quizLink = (test, n) => `#test/${test.id}/${n}`;
+const courseLink = subject => `#courses/${subject}`;
+const cloudEnabled = Boolean(document.querySelector('meta[name="noo-sync"]'));
 const bar = (done,total) => `<div class="bar" role="progressbar" aria-label="Заполнено" aria-valuemin="0" aria-valuemax="${total || 1}" aria-valuenow="${done}"><span style="width:${total ? 100*done/total : 0}%"></span></div>`;
 const questionsLabel = n => `${n} ${n%100>=11 && n%100<=14 ? 'заданий' : ['заданий','задание','задания','задания','задания'][n%10] || 'заданий'}`;
+const testsLabel = n => `${n} ${n%100>=11 && n%100<=14 ? 'тестов' : ['тестов','тест','теста','теста','теста'][n%10] || 'тестов'}`;
 const descriptions = { multi: 'Выбор вариантов', single: 'Один вариант', order: 'Последовательность', match: 'Соответствие', number: 'Числовой ответ', word: 'Ответ словами' };
 const control = (label, action, style='outline', data='') => `<button type="button" class="button ${style}" data-action="${action}" ${data}>${label}</button>`;
 const subjectIcon = id => `<span class="subject-icon">${icon(subjects[id].icon)}</span>`;
@@ -51,27 +58,68 @@ function progress(test) {
 
 function continueNumber(test) { return test.questions[state[test.id]?.last - 1]?.n || 1; }
 
-function topic(item) {
-  const loaded = tests.get(item.id);
-  const status = loaded ? `${progress(loaded)} из ${loaded.questions.length} заполнено` : item.status || 'Нужен пакет заданий';
-  const inner = `${subjectIcon(item.subject)}<div><div class="topic-subject">${esc(item.chapter)}</div><h3 class="topic-title">${esc(item.title)}</h3><div class="topic-progress">${esc(status)}</div>${loaded ? bar(progress(loaded),loaded.questions.length) : ''}</div>${loaded ? arrow() : ''}`;
-  return loaded ? `<a class="topic" data-tone="${item.subject}" href="${quizLink(loaded,continueNumber(loaded))}">${inner}</a>` : `<article class="topic pending" data-tone="${item.subject}">${inner}</article>`;
+function courseCard(id, note) {
+  const subject = subjects[id];
+  return `<a class="subject" href="${courseLink(id)}" data-tone="${id}">${subjectIcon(id)}<span><span class="subject-title">${esc(subject.name)}</span><small>${esc(note)}</small></span>${arrow()}</a>`;
 }
 
-function renderCourses(subject) {
-  const filtered = Object.hasOwn(subjects,subject) ? subject : '';
-  const combined = [...catalog.map(item => tests.get(item.id) || item), ...[...tests.values()].filter(item => !catalog.some(entry => entry.id === item.id))];
-  const entries = filtered ? combined.filter(item => item.subject === filtered) : combined;
+function groupBy(rows, key) {
+  const groups = new Map();
+  for (const row of rows) {
+    const label = key(row);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(row);
+  }
+  return groups;
+}
+
+function courseSections(subject) {
+  const entries = new Map(catalog.map(test => [test.id, test]));
+  for (const test of tests.values()) entries.set(test.id, { ...entries.get(test.id), ...test });
+  const rows = [...entries.values()].filter(test => test.subject === subject).map(test => {
+    const total = test.questions?.length || 0;
+    const done = total ? progress(test) : 0;
+    const completed = Boolean(total && done === total);
+    const time = completed ? Math.max(...test.questions.map(q => readAnswer(test, q, state)?.at || 0)) : test.addedAt || 0;
+    return { test, total, done, completed, time, ...coursePath(test) };
+  }).sort((a, b) => Number(a.completed) - Number(b.completed) || Number(!a.total) - Number(!b.total) || b.time - a.time);
+  return groupBy(rows, item => item.section);
+}
+
+function courseTest({ test, total, done, completed }) {
+  const title = test.workTitle || `Тест · ${test.title}`;
+  const status = completed ? 'Пройдено' : done ? `${done} из ${total} заполнено` : questionsLabel(total);
+  if (!total) return `<li class="course-test pending"><span>${esc(test.status || 'Пакет заданий ещё не загружен')}</span></li>`;
+  return `<li class="course-test"><a href="${quizLink(test, continueNumber(test))}">${icon(completed ? 'check' : 'file')}<span>${esc(title)}</span><span class="course-meta">${esc(status)}</span>${icon('chevron')}</a></li>`;
+}
+
+function courseThemes(rows, selectedTopic) {
+  return [...groupBy(rows, item => item.topic)].map(([topic, items]) =>
+    `<details class="course-theme" ${items.some(item => item.total) || encodeURIComponent(topic) === selectedTopic ? 'open' : ''}><summary>${icon('chevron')}<span>${esc(topic)}</span><span class="course-meta">${items.some(item => item.total) ? testsLabel(items.filter(item => item.total).length) : 'Без теста'}</span></summary><ul>${items.map(courseTest).join('')}</ul></details>`
+  ).join('');
+}
+
+function renderCourse(subject, selectedSection, selectedTopic) {
+  const sections = [...courseSections(subject)].map(([name, rows]) => {
+    const active = rows.filter(row => !row.completed);
+    const completed = rows.filter(row => row.completed);
+    const selected = encodeURIComponent(name) === selectedSection;
+    const showArchive = selected && completed.some(row => encodeURIComponent(row.topic) === selectedTopic);
+    const count = rows.filter(row => row.total).length;
+    return `<details class="course-section" ${active.length || selected ? 'open' : ''}><summary>${icon('chevron')}<span>${esc(name)}</span>${count ? `<span class="course-meta">${testsLabel(count)}</span>` : ''}</summary><div class="course-branch">${courseThemes(active, selectedTopic)}${completed.length ? `<details class="course-archive" ${showArchive ? 'open' : ''}><summary>${icon('chevron')}<span>Пройденные</span><span class="course-meta">${testsLabel(completed.length)}</span></summary>${courseThemes(completed, selectedTopic)}</details>` : ''}</div></details>`;
+  });
+  view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span>${esc(subjects[subject].name)}</div><header class="course-header"><p class="eyebrow">Годовой курс · ЕГЭ 2027</p><h1 class="page-title">${esc(subjects[subject].name)}</h1></header><div class="course-tree">${sections.join('') || '<p class="empty">Импортируй пакет заданий для этого курса.</p>'}</div>`;
+}
+
+function renderCourses() {
   const count = [...tests.values()].reduce((sum,test) => sum + test.questions.length, 0);
-  const active = [...tests.values()].filter(test => state[test.id]?.last).sort((a,b) => Math.max(...Object.values(state[b.id].answers).map(entry => entry.at)) - Math.max(...Object.values(state[a.id].answers).map(entry => entry.at)))[0];
-  const mainAction = active ? `<a class="button primary" href="${quizLink(active,continueNumber(active))}">Продолжить ${icon('arrow')}</a>` : count ? `<a class="button primary" href="#courses/${filtered || 'bio'}">Выбрать курс ${icon('arrow')}</a>` : control(`Импортировать пакет ${icon('arrow')}`,'import','primary');
-  view.innerHTML = `${filtered ? `<div class="breadcrumbs"><a href="#courses">Все курсы</a><span class="crumb-sep">/</span>${esc(subjects[filtered].name)}</div><h1 class="page-title">${esc(subjects[filtered].name)}</h1>` : `<section class="hero"><div class="orbital" aria-hidden="true"><i class="planet"></i><i class="orbit"></i><i class="orbit o2"></i><i class="orbit o3"></i></div><div class="hero-content"><p class="eyebrow">Годовые курсы · ЕГЭ 2027</p><h1>Тесты ЕГЭ<br><span class="accent">из твоих курсов</span></h1><p>${count ? `${questionsLabel(count)} в твоём наборе. Открывай тему и отвечай касаниями.` : 'Загрузи пакет заданий, чтобы решать тесты с телефона и возвращаться к ним офлайн.'}</p>${mainAction}</div></section>`}
-    <section class="section" aria-labelledby="course-heading"><div class="section-title"><div><h2 id="course-heading">Курсы</h2><p>Годовая подготовка к ЕГЭ 2027</p></div></div><div class="subjects">${Object.entries(subjects).map(([id,s]) => `<button class="subject" type="button" data-action="subject" data-value="${id}" data-tone="${id}" aria-pressed="${id === filtered}">${subjectIcon(id)}<span><span class="subject-title">${esc(s.name)}</span><small>${esc(s.section)}</small></span>${arrow()}</button>`).join('')}</div></section>
-    <section class="section" aria-labelledby="topic-heading"><div class="section-title"><div><h2 id="topic-heading">${filtered ? 'Темы курса' : 'Тесты'}</h2><p>${filtered ? esc(subjects[filtered].section) : 'Задания из твоих годовых курсов'}</p></div>${filtered ? '<a href="#courses" class="button ghost small">Все темы</a>' : ''}</div><div class="topics">${entries.map(topic).join('')}</div></section>`;
+  view.innerHTML = `<section class="hero"><div class="orbital" aria-hidden="true"><i class="planet"></i><i class="orbit"></i><i class="orbit o2"></i><i class="orbit o3"></i></div><div class="hero-content"><p class="eyebrow">Годовые курсы · ЕГЭ 2027</p><h1>Тесты ЕГЭ<br><span class="accent">из твоих курсов</span></h1><p>${count ? `${questionsLabel(count)} в твоём наборе. Выбери курс, чтобы открыть его темы.` : 'Загрузи пакет заданий, чтобы решать тесты с телефона и возвращаться к ним офлайн.'}</p>${count ? '' : control('Импортировать пакет','import','primary')}</div></section>
+    <section class="section" aria-labelledby="course-heading"><div class="section-title"><h2 id="course-heading">Курсы</h2></div><div class="subjects">${Object.keys(subjects).map(id => courseCard(id, testsLabel([...tests.values()].filter(test => test.subject === id).length))).join('')}</div></section>`;
 }
 
 function matchBank(q, value) {
-  const options = q.options.map(opt => `<button type="button" class="token" data-action="token" data-value="${esc(opt.id)}" data-draggable="true" aria-pressed="${picked === opt.id}">${esc(opt.id)}</button>`).join('');
+  const available = q.kind === 'order' ? q.options.filter(opt => !value?.includes(opt.id)) : q.options;
+  const options = available.map(opt => `<button type="button" class="token" data-action="token" data-value="${esc(opt.id)}" data-draggable="true" aria-pressed="${picked === opt.id}">${esc(opt.id)}</button>`).join('');
   const slots = (q.kind === 'match' ? q.rows : Array.from({length:q.slots},(_,i) => ({ id:String(i), text:'' }))).map((row, i) => {
     const stored = value?.[row.id] || '';
     const label = q.kind === 'match' ? (row.label || row.id) : String(i+1);
@@ -79,7 +127,7 @@ function matchBank(q, value) {
     return q.kind === 'match' ? `<div class="match-row">${button}<span>${esc(row.text)}</span></div>` : button;
   }).join('');
   const labels = q.options.filter(opt => opt.text).map(opt => `<li value="${Number(opt.id) || 1}">${esc(opt.text)}</li>`).join('');
-  return `<div class="sequence-stack"><div class="slot-bank ${q.kind === 'match' ? 'rows' : ''}">${slots}</div>${labels ? `<ol class="mini muted">${labels}</ol>` : ''}<div class="token-bank">${options}</div><p class="mini muted">${q.kind === 'match' ? 'Коснись буквы и цифры или перетащи цифру к букве.' : 'Касайся цифр по порядку или перетаскивай их в ячейки.'}</p></div>`;
+  return `<div class="sequence-stack"><div class="slot-bank ${q.kind === 'match' ? 'rows' : ''}">${slots}</div>${labels ? `<ol class="mini muted">${labels}</ol>` : ''}${options ? `<div class="token-bank" aria-label="Доступные цифры">${options}</div>` : ''}<p class="mini muted">${q.kind === 'match' ? 'Коснись буквы и цифры или перетащи цифру к букве.' : 'Нажимай цифры по порядку. Чтобы снять цифру, коснись ячейки. Чтобы переставить, перетащи.'}</p></div>`;
 }
 
 function renderInput(q, value) {
@@ -105,7 +153,9 @@ function renderInput(q, value) {
 function renderQuiz(test, q) {
   const value = readAnswer(test,q,state)?.value;
   const done = progress(test);
-  view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="#courses/${test.subject}">${esc(subjects[test.subject].name)}</a><span class="crumb-sep">/</span><span>${esc(test.chapter)}</span></div>
+  const { section, topic } = coursePath(test);
+  const backToSection = `${courseLink(test.subject)}/${encodeURIComponent(section)}/${encodeURIComponent(topic)}`;
+  view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="${courseLink(test.subject)}">${esc(subjects[test.subject].name)}</a><span class="crumb-sep">/</span><a href="${backToSection}">${esc(section)}</a></div>
     <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted">${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
     <div class="quiz-layout"><article class="question"><header class="question-top"><span>Задание ${q.n}</span><span class="question-kind">${descriptions[q.kind]}</span></header><div class="question-body">
     ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${q.images?.length ? `<div class="figures">${q.images.map((image,index) => `<button type="button" class="figure-button" data-action="zoom" data-value="${index}" aria-label="Увеличить изображение ${index+1}"><img src="${esc(image.src)}" alt="${esc(image.alt || 'Иллюстрация к заданию')}"></button>`).join('')}</div>` : ''}
@@ -135,11 +185,16 @@ function renderReport(test) {
 
 function renderProgress() {
   const solved = [...tests.values()].reduce((acc,test) => acc+progress(test),0);
-  view.innerHTML = `<div class="section-title"><h1 class="page-title">Прогресс</h1></div><section class="help-card"><h2>${esc(questionsLabel(solved))} заполнено</h2>${tests.size ? `<div class="topics">${[...tests.values()].map(topic).join('')}</div>` : `<p class="muted">Импортируй пакет, чтобы приступить к заданиям.</p>`}<div class="summary-actions">${control('Импортировать пакет','import')}${control('Скачать резервную копию','backup','outline',tests.size ? '' : 'disabled')}</div></section><section class="help-card"><h2>На iPhone</h2><p class="install-copy">Открой сайт в Safari и выбери «Поделиться» → «На экран Домой». Открой приложение с иконки и импортируй пакет на этом устройстве. После импорта задания, рисунки и прогресс будут доступны офлайн.</p></section><section class="help-card"><h2>Перенос в NOO через Dot</h2><p class="install-copy">В сводке теста нажми «Скопировать для Dot» и вставь текст в чат Dot. Пакет связывает каждый ответ с конкретным номером и страницей задания. Для переноса прогресса на другое устройство скачай резервную копию и импортируй её там.</p></section>`;
+  const courses = Object.keys(subjects).map(id => {
+    const loaded = [...tests.values()].filter(test => test.subject === id);
+    const completed = loaded.filter(test => progress(test) === test.questions.length).length;
+    return courseCard(id, `Пройдено ${completed} из ${loaded.length}`);
+  }).join('');
+  view.innerHTML = `<div class="section-title"><h1 class="page-title">Прогресс</h1></div><section class="help-card"><h2>${esc(questionsLabel(solved))} заполнено</h2>${tests.size ? `<div class="subjects">${courses}</div>` : '<p class="muted">Импортируй пакет, чтобы приступить к заданиям.</p>'}<div class="summary-actions">${control('Импортировать пакет','import')}${control('Скачать резервную копию','backup','outline',tests.size ? '' : 'disabled')}</div></section><section class="help-card"><h2>На iPhone</h2><p class="install-copy">Открой сайт в Safari и выбери «Поделиться» → «На экран Домой». ${cloudEnabled ? 'Войди в тот же аккаунт ChatGPT, чтобы загрузить задания и прогресс. Когда сайт загрузится, ими можно пользоваться офлайн.' : 'Открой приложение с иконки и импортируй пакет заданий.'}</p></section><section class="help-card"><h2>Перенос в NOO через Dot</h2><p class="install-copy">В сводке теста нажми «Скопировать для Dot» и вставь текст в чат Dot. В сводке есть ссылки на конкретные задания.</p></section>`;
 }
 
 function render() {
-  const [page,id,n] = route();
+  const [page,id,n,topic] = route();
   const test = tests.get(id);
   document.querySelectorAll('[data-nav]').forEach(a => {
     if ((page==='progress' ? 'progress' : 'courses') === a.dataset.nav) a.setAttribute('aria-current','page');
@@ -148,7 +203,8 @@ function render() {
   if (page === 'test' && test) renderQuiz(test,test.questions[Number(n)-1] || test.questions[0]);
   else if (page === 'report' && test) renderReport(test);
   else if (page === 'progress') renderProgress();
-  else renderCourses(id);
+  else if (page === 'courses' && Object.hasOwn(subjects,id)) renderCourse(id,n,topic);
+  else renderCourses();
 }
 
 function current() {
@@ -166,6 +222,7 @@ function write(test,q,value,redraw=true) {
   saveAnswer(test,q,state,value);
   grade = null;
   persist();
+  sync?.schedule();
   redrawAnswer(test,q,value,redraw);
 }
 
@@ -229,7 +286,6 @@ document.addEventListener('click', event => {
   const value = q && readAnswer(test,q,state)?.value;
   switch (action) {
     case 'import': filePicker.click(); break;
-    case 'subject': setUrl(`courses/${id}`); break;
     case 'close': modal.close(); break;
     case 'backup': download('NOO-резервная-копия.json',{version:1,tests:[...tests.values()],progress:state}); break;
     case 'copy-report': if (test) void copyReport(test); break;
@@ -278,7 +334,7 @@ document.addEventListener('click', event => {
     case 'slot':
       if (!q) break;
       if (picked) applySlot(test,q,slot,picked);
-      else if (activeSlot===slot) applySlot(test,q,slot,'');
+      else if (activeSlot===slot || (q.kind === 'order' && value?.[slot])) applySlot(test,q,slot,'');
       else { activeSlot=slot; redrawAnswer(test,q,value); }
       break;
   }
@@ -334,6 +390,28 @@ function mergeProgress(imported) {
   persist();
 }
 
+function receiveCloudProgress(remote) {
+  const [test, question] = current();
+  const previous = question && readAnswer(test, question, state);
+  const updated = mergeAnswers(state, remote);
+  if (JSON.stringify(state) === JSON.stringify(updated)) return;
+  state = updated;
+  persist();
+  if (!question) { render(); return; }
+  const incoming = readAnswer(test, question, state);
+  if (previous?.at !== incoming?.at || previous?.value !== incoming?.value) grade = null;
+  redrawAnswer(test, question, incoming?.value, !document.activeElement?.matches('.word-entry') && !drag);
+}
+
+async function receiveCloudTests(updates) {
+  const applicable = updates.filter(({ test, previous }) => tests.get(test.id) === previous);
+  if (!applicable.length) return;
+  const verified = validatePack({ version: 1, tests: applicable.map(({ test }) => test) }).tests;
+  await storeTests(verified);
+  for (const { test, previous } of applicable) if (tests.get(test.id) === previous) tests.set(test.id, test);
+  if (!current()[1]) render();
+}
+
 filePicker.addEventListener('change',async () => {
   const file = filePicker.files[0];
   filePicker.value = '';
@@ -341,11 +419,18 @@ filePicker.addEventListener('change',async () => {
   try {
     if (file.size > 80*1024*1024) throw Error('Размер пакета превышает 80 МБ.');
     const pack = validatePack(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
-    await storeTests(pack.tests);
-    for (const test of pack.tests) tests.set(test.id,test);
+    const now = Date.now();
+    const imported = pack.tests.map((test, index) => {
+      const previous = tests.get(test.id);
+      return { ...test, addedAt: previous?.addedAt || (Number.isFinite(test.addedAt) ? test.addedAt : now - index), pendingCloud: cloudEnabled };
+    });
+    await storeTests(imported);
+    for (const test of imported) tests.set(test.id,test);
     mergeProgress(pack.progress);
-    if (route()[0] !== 'progress') setUrl('courses');
+    const [page, subject] = route();
+    if (page !== 'progress' && !(page === 'courses' && subject)) setUrl(`courses/${imported[0].subject}`);
     render();
+    sync?.schedule();
     announce('Пакет заданий сохранён на устройстве.');
   } catch (error) { announce(error.message || 'Ошибка импорта.'); }
 });
@@ -356,13 +441,17 @@ addEventListener('hashchange',() => {
   render(); window.scrollTo(0,0); view.focus({preventScroll:true});
 });
 addEventListener('storage',event => {
-  if (event.key===STORAGE && event.newValue) { try { state=JSON.parse(event.newValue); render(); } catch { /* leave current progress */ } }
+  if (event.key===STORAGE && event.newValue) { try { receiveCloudProgress(JSON.parse(event.newValue)); } catch { /* leave current progress */ } }
 });
 
 const offline = document.querySelector('#offline');
+let offlineReady = false;
+let syncStatus = 'queued';
+const onlineLabels = { synced: 'Сохранено в облаке', queued: 'Синхронизация', retry: 'Сохранено на устройстве' };
 function showOffline(ready=false) {
+  offlineReady = ready;
   offline.dataset.ready=String(ready);
-  offline.lastElementChild.textContent = !navigator.onLine ? 'Офлайн' : ready ? 'Офлайн готов' : 'Онлайн';
+  offline.lastElementChild.textContent = !navigator.onLine ? 'Офлайн' : cloudEnabled ? onlineLabels[syncStatus] || 'Синхронизация' : ready ? 'Офлайн готов' : 'Онлайн';
 }
 showOffline();
 if ('serviceWorker' in navigator) {
@@ -373,5 +462,23 @@ if ('serviceWorker' in navigator) {
 }
 addEventListener('offline',()=>showOffline(offline.dataset.ready==='true'));
 render();
-try { tests = new Map((await savedTests()).map(test => [test.id,test])); render(); }
-catch { announce('Браузер не смог открыть хранилище тестов.'); }
+try {
+  for (const test of await savedTests()) tests.set(test.id, test);
+  const starter = document.querySelector('meta[name="noo-starter-pack"]');
+  if (starter && starter.dataset.tests.split(' ').some(id => !tests.has(id)) && navigator.onLine) {
+    const response = await fetch(starter.content);
+    if (!response.ok) throw Error('Не удалось загрузить пакет заданий.');
+    const pack = validatePack(await response.json());
+    const missing = pack.tests.filter(test => !tests.has(test.id));
+    await storeTests(missing);
+    for (const test of missing) if (!tests.has(test.id)) tests.set(test.id, test);
+  }
+} catch (error) { announce(error.message || 'Браузер не смог открыть хранилище тестов.'); }
+render();
+if (cloudEnabled) sync = startSync({
+  readState: () => state,
+  listTests: () => new Map(tests),
+  applyState: receiveCloudProgress,
+  applyTests: receiveCloudTests,
+  setStatus: status => { syncStatus = status; showOffline(offlineReady); },
+});
