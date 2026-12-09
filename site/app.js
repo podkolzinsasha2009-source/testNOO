@@ -141,7 +141,7 @@ function matchBank(q, value) {
     const button = `<button type="button" class="drop-slot ${stored ? 'filled' : ''} ${activeSlot === row.id ? 'active' : ''}" data-action="slot" data-slot="${esc(row.id)}" data-draggable="${Boolean(stored)}" aria-label="${esc(label)} · ${stored ? esc(stored) : 'пусто'}"><span class="slot-label">${esc(label)}</span><span>${esc(stored || '—')}</span></button>`;
     return q.kind === 'match' ? `<div class="match-row">${button}<span>${esc(row.text)}</span></div>` : button;
   }).join('');
-  const labels = q.options.filter(opt => opt.text).map(opt => `<li value="${Number(opt.id) || 1}">${esc(opt.text)}</li>`).join('');
+  const labels = available.filter(opt => opt.text).map(opt => `<li value="${Number(opt.id) || 1}">${esc(opt.text)}</li>`).join('');
   return `<div class="sequence-stack"><div class="slot-bank ${q.kind === 'match' ? 'rows' : ''}">${slots}</div>${labels ? `<ol class="mini muted">${labels}</ol>` : ''}${options ? `<div class="token-bank" aria-label="Доступные цифры">${options}</div>` : ''}<p class="mini muted">${q.kind === 'match' ? 'Коснись буквы и цифры или перетащи цифру к букве.' : 'Нажимай цифры по порядку. Чтобы снять цифру, коснись ячейки. Чтобы переставить, перетащи.'}</p></div>`;
 }
 
