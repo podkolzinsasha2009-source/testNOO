@@ -1,5 +1,5 @@
 import './stars.js';
-import { subjects, catalog, coursePath, validatePack, orderQuestionForDisplay, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, makeReport } from './data.js';
+import { subjects, catalog, coursePath, validatePack, orderQuestionForDisplay, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, reviewChoiceStatus, makeReport } from './data.js';
 import { startSync, mergeAnswers } from './sync.js';
 
 const view = document.querySelector('#view');
@@ -213,7 +213,8 @@ function renderInput(q, value) {
     return `<output class="answer-buffer" aria-label="Твой ответ">${esc(value || 'Введите ответ')}</output><div class="keypad">${[...keys].map(char => control(esc(char),'key','key',`data-value="${esc(char)}"`)).join('')}${control('⌫','erase','key','aria-label="Стереть последний символ"')}</div>`;
   }
   if (q.kind === 'word') {
-    if (!matchMedia('(pointer: coarse)').matches) return `<input class="word-entry" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ответ словами" placeholder="Напиши ответ" value="${esc(value || '')}">`;
+    const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+    if (!touchOnly) return `<input class="word-entry" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ответ словами" placeholder="Напиши ответ" value="${esc(value || '')}">`;
     return `<output id="word-buffer" class="answer-buffer" aria-label="Ответ словами">${esc(value || 'Введите ответ')}</output>${wordKeyboard()}`;
   }
   const options = q.options.map(opt => {
@@ -241,11 +242,11 @@ function renderQuiz(test, q) {
   const backToSection = `${courseLink(test.subject)}/${encodeURIComponent(section)}/${encodeURIComponent(topic)}`;
   view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="${courseLink(test.subject)}">${esc(subjects[test.subject].name)}</a><span class="crumb-sep">/</span><a href="${backToSection}">${esc(section)}</a></div>
     <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted quiz-total" ${focusMode ? 'hidden' : ''}>${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
-    <div class="quiz-layout${focusMode ? ' focus-mode' : ''}"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">${focusMode ? 'Задание' : `Задание ${q.n}`}</span><div class="question-tools">${q.review ? `<div class="review-tabs" role="group" aria-label="Вид задания">${control('Задание','review-view','ghost small',`data-value="question" aria-pressed="${!reviewOpen}"`)}${control('Разбор','review-view','ghost small',`data-value="review" aria-pressed="${reviewOpen}" ${grade === null ? 'disabled title="Сначала проверь ответ"' : ''}`)}</div>` : `<span class="question-kind">${descriptions[q.kind]}</span>`}${control('Фокус', 'toggle-focus', 'outline small focus-toggle', `aria-pressed="${focusMode}" title="${focusMode ? 'Вернуть номер и счётчик заданий' : 'Скрыть номер и счётчик заданий'}"`)}</div></header><div class="question-body">
-    ${reviewOpen ? renderReview(q) : `
+    <div class="quiz-layout${focusMode ? ' focus-mode' : ''}"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">${focusMode ? 'Задание' : `Задание ${q.n}`}</span><div class="question-tools">${q.review ? `<div class="review-tabs" role="group" aria-label="Вид задания">${control('Задание','review-view','ghost small',`data-value="question" aria-pressed="${!reviewOpen}"`)}${control('Разбор','review-view','ghost small',`data-value="review" aria-keyshortcuts="Space" aria-pressed="${reviewOpen}" ${grade === null ? 'disabled title="Сначала проверь ответ"' : ''}`)}</div>` : `<span class="question-kind">${descriptions[q.kind]}</span>`}${control('Фокус', 'toggle-focus', 'outline small focus-toggle', `aria-pressed="${focusMode}" title="${focusMode ? 'Вернуть номер и счётчик заданий' : 'Скрыть номер и счётчик заданий'}"`)}</div></header><div class="question-body">
+    ${reviewOpen ? renderReview(q, value) : `
     ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${renderFigures(q.images)}
     <div class="answer-area" id="answer-input">${renderInput(q,value)}</div><div class="answer-actions" id="answer-actions">${answerActions(q,value)}</div>`}</div>
-    <div class="quiz-controls">${q.n>1 ? `<a class="button outline" href="${quizLink(test,q.n-1)}">${icon('back')} Назад</a>` : '<span></span>'}${q.n<test.questions.length ? `<a class="button primary" href="${quizLink(test,q.n+1)}">Следующее ${icon('arrow')}</a>` : `<a class="button primary" href="#report/${test.id}">К сводке ${icon('arrow')}</a>`}</div></article>
+    <div class="quiz-controls">${q.n>1 ? `<a class="button outline" aria-keyshortcuts="ArrowLeft" href="${quizLink(test,q.n-1)}">${icon('back')} Назад</a>` : '<span></span>'}${q.n<test.questions.length ? `<a class="button primary" aria-keyshortcuts="ArrowRight" href="${quizLink(test,q.n+1)}">Следующее ${icon('arrow')}</a>` : `<a class="button primary" href="#report/${test.id}">К сводке ${icon('arrow')}</a>`}</div></article>
     <aside class="question-nav" ${focusMode ? 'hidden' : ''}><details ${drawerOpen ? 'open' : ''}><summary>Задания <span class="count-label" id="done-count">${done} / ${test.questions.length}</span></summary>${bar(done,test.questions.length)}<nav class="number-grid" aria-label="Номера заданий">${test.questions.map(entry => `<a class="number ${isAnswered(entry,readAnswer(test,entry,state)?.value) ? 'answered' : ''}" data-n="${entry.n}" ${entry.n===q.n ? 'aria-current="page"' : ''} href="${quizLink(test,entry.n)}">${entry.n}</a>`).join('')}</nav></details></aside></div>`;
   view.querySelector('.question-nav details').addEventListener('toggle', event => { drawerOpen = event.target.open; });
   if (drawerOpen && !focusMode) {
@@ -276,8 +277,18 @@ function reviewParagraphs(text) {
   return textBlocks(paragraphs.join('\n\n'));
 }
 
-function renderReview(q) {
-  const entries = q.review.positions?.map(item => `<div><dt>${esc(item.id)}</dt><dd>${textBlocks(item.text)}</dd></div>`).join('');
+const reviewChoiceLabels = { correct: 'Выбрано верно', wrong: 'Выбрано ошибочно', missed: 'Верный вариант пропущен', alternative: 'Допустимый вариант', optional: 'Допустимая замена' };
+
+function renderReview(q, value) {
+  const status = reviewChoiceStatus(q, value);
+  const positions = q.review.positions || [];
+  const entries = status ? q.options.map(option => {
+    const kind = status.get(option.id);
+    const detail = positions.find(item => item.id === option.id)?.text;
+    const title = option.text && option.text.trim() !== detail?.trim() ? option.text : '';
+    const badge = kind ? `<span class="review-choice-badge">${reviewChoiceLabels[kind]}</span>` : '';
+    return `<div class="review-choice"${kind ? ` data-choice-status="${kind}"` : ''}><dt>${esc(option.id)}</dt><dd>${title ? `<p class="review-choice-title">${esc(title)}</p>` : ''}${badge}${detail ? textBlocks(detail) : ''}</dd></div>`;
+  }).join('') : positions.map(item => `<div><dt>${esc(item.id)}</dt><dd>${textBlocks(item.text)}</dd></div>`).join('');
   const key = q.expected.length <= 3 ? q.expected.join(' / ') : q.expected[0];
   const variants = q.expected.length > 3 ? `<details class="review-variants"><summary>Другие допустимые ответы</summary><p>${esc(q.expected.slice(1).join(' / '))}</p></details>` : '';
   return `<section class="question-review" aria-label="Разбор задания">
@@ -406,6 +417,46 @@ async function copyReport(test) {
 }
 
 function setUrl(hash) { location.hash = hash; }
+
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || modal.open) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('input, textarea, select, [role="textbox"], [role="combobox"]') || target?.isContentEditable) return;
+  const [test, q] = current();
+  if (!q) return;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    const next = q.n + (event.key === 'ArrowLeft' ? -1 : 1);
+    if (next < 1 || next > test.questions.length) return;
+    event.preventDefault();
+    if (!event.repeat) setUrl(quizLink(test, next));
+    return;
+  }
+  if (event.key === ' ') {
+    if (target?.closest('button, summary, [role="button"], [role="checkbox"]') || !q.review || !readAnswer(test,q,state)?.checked) return;
+    const mode = reviewOpen ? 'question' : 'review';
+    const tab = view.querySelector(`[data-action="review-view"][data-value="${mode}"]`);
+    if (!tab || tab.disabled) return;
+    event.preventDefault();
+    if (!event.repeat) tab.click();
+    return;
+  }
+  if (reviewOpen) return;
+  const input = view.querySelector('#answer-input');
+  if (!input) return;
+  let keyButton;
+  const byValue = (action, key) => [...input.querySelectorAll(`[data-action="${action}"]`)].find(button => button.dataset.value === key);
+  if (q.kind === 'number') {
+    if (event.key === 'Backspace') keyButton = input.querySelector('[data-action="erase"]');
+    else keyButton = byValue('key', { '.': ',', '-': '−' }[event.key] || event.key);
+  } else if (/^[0-9]$/.test(event.key)) {
+    const action = q.kind === 'single' || q.kind === 'multi' ? 'option' : 'token';
+    keyButton = byValue(action, event.key);
+  }
+  if (!keyButton || keyButton.disabled) return;
+  event.preventDefault();
+  if (!event.repeat) keyButton.click();
+});
+
 
 document.addEventListener('click', event => {
   const button = event.target.closest('[data-action]');

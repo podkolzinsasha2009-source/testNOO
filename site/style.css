@@ -157,3 +157,12 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
   .question-top { flex-wrap: wrap; }
   .focus-toggle.button { min-height: 40px; }
 }
+
+.question-review dl > .review-choice { padding: 9px 10px; }
+.review-choice-title { font-weight: 650; }
+.review-choice-badge { display: inline-block; font-size: .79rem; font-weight: 650; color: var(--muted); line-height: 1.35; }
+.review-choice[data-choice-status="correct"] .review-choice-badge { color: #b7cba8; }
+.review-choice[data-choice-status="missed"] .review-choice-badge { color: #d3bb89; }
+.review-choice[data-choice-status="wrong"] { background: #302322; border-inline-start: 2px solid #8e5c57; border-radius: 6px; }
+.review-choice[data-choice-status="wrong"] :is(dt, .review-choice-badge) { color: #d7a29b; }
+.review-choice dd > * + * { margin-top: 3px; }

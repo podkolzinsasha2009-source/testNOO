@@ -93,6 +93,34 @@ export function isAnswered(q, value) {
 }
 
 const normalized = text => String(text).toLocaleLowerCase('ru').replace(/\s+/g,'').replace(',', '.');
+// Compare with all equally close accepted keys, so a valid alternative is not marked wrong.
+export function reviewChoiceStatus(q, value) {
+  if (q.kind !== 'multi' || !Array.isArray(value) || !value.length || !q.expected?.length) return null;
+  const ids = q.options.map(option => normalized(option.id));
+  const universe = new Set(ids);
+  if (universe.size !== ids.length || ids.some(id => [...id].length !== 1)) return null;
+  const selected = new Set(value.map(normalized));
+  if ([...selected].some(id => !universe.has(id))) return null;
+  const keys = q.expected.map(entry => [...normalized(entry)]);
+  if (keys.some(key => !key.length || new Set(key).size !== key.length || key.some(id => !universe.has(id)))) return null;
+  const scored = keys.map(key => {
+    const accepted = new Set(key);
+    const distance = ids.filter(id => accepted.has(id) !== selected.has(id)).length;
+    return { accepted, distance };
+  });
+  const min = Math.min(...scored.map(key => key.distance));
+  const closest = scored.filter(key => key.distance === min);
+  return new Map(q.options.map((option, index) => {
+    const id = ids[index];
+    const anyCorrect = closest.some(key => key.accepted.has(id));
+    const alwaysCorrect = closest.every(key => key.accepted.has(id));
+    const status = selected.has(id)
+      ? alwaysCorrect ? 'correct' : anyCorrect ? 'alternative' : 'wrong'
+      : alwaysCorrect ? 'missed' : anyCorrect ? 'optional' : '';
+    return [option.id, status];
+  }));
+}
+
 export function checkAnswer(q, value) {
   if (!q.expected?.length || !isAnswered(q, value)) return null;
   const actual = normalized(answerText(q, value));
