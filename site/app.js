@@ -221,6 +221,12 @@ function renderInput(q, value) {
   return `<div class="${q.options.every(opt => !opt.text) ? 'token-bank' : 'option-list'}">${options}</div>`;
 }
 
+function renderFigures(images, inReview = false) {
+  if (!images?.length) return '';
+  const fallback = inReview ? 'Схема с подписями' : 'Иллюстрация к заданию';
+  return `<div class="figures"${inReview ? ' aria-label="Подписанные схемы к разбору"' : ''}>${images.map((image,index) => `<button type="button" class="figure-button" data-action="zoom" data-value="${index}"${inReview ? ' data-figure="review"' : ''} aria-label="Увеличить ${inReview ? 'подписанную схему' : 'иллюстрацию'} ${index+1}"><img src="${esc(image.src)}" alt="${esc(image.alt || fallback)}"></button>`).join('')}</div>`;
+}
+
 function renderQuiz(test, q) {
   q = orderQuestionForDisplay(q);
   const saved = readAnswer(test,q,state);
@@ -234,7 +240,7 @@ function renderQuiz(test, q) {
     <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted">${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
     <div class="quiz-layout"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">Задание ${q.n}</span>${q.review ? `<div class="review-tabs" role="group" aria-label="Вид задания">${control('Задание','review-view','ghost small',`data-value="question" aria-pressed="${!reviewOpen}"`)}${control('Разбор','review-view','ghost small',`data-value="review" aria-pressed="${reviewOpen}" ${grade === null ? 'disabled title="Сначала проверь ответ"' : ''}`)}</div>` : `<span class="question-kind">${descriptions[q.kind]}</span>`}</header><div class="question-body">
     ${reviewOpen ? renderReview(q) : `
-    ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${q.images?.length ? `<div class="figures">${q.images.map((image,index) => `<button type="button" class="figure-button" data-action="zoom" data-value="${index}" aria-label="Увеличить изображение ${index+1}"><img src="${esc(image.src)}" alt="${esc(image.alt || 'Иллюстрация к заданию')}"></button>`).join('')}</div>` : ''}
+    ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${renderFigures(q.images)}
     <div class="answer-area" id="answer-input">${renderInput(q,value)}</div><div class="answer-actions" id="answer-actions">${answerActions(q,value)}</div>`}</div>
     <div class="quiz-controls">${q.n>1 ? `<a class="button outline" href="${quizLink(test,q.n-1)}">${icon('back')} Назад</a>` : '<span></span>'}${q.n<test.questions.length ? `<a class="button primary" href="${quizLink(test,q.n+1)}">Следующее ${icon('arrow')}</a>` : `<a class="button primary" href="#report/${test.id}">К сводке ${icon('arrow')}</a>`}</div></article>
     <aside class="question-nav"><details ${drawerOpen ? 'open' : ''}><summary>Задания <span class="count-label" id="done-count">${done} / ${test.questions.length}</span></summary>${bar(done,test.questions.length)}<nav class="number-grid" aria-label="Номера заданий">${test.questions.map(entry => `<a class="number ${isAnswered(entry,readAnswer(test,entry,state)?.value) ? 'answered' : ''}" data-n="${entry.n}" ${entry.n===q.n ? 'aria-current="page"' : ''} href="${quizLink(test,entry.n)}">${entry.n}</a>`).join('')}</nav></details></aside></div>`;
@@ -250,7 +256,7 @@ function renderReview(q) {
   const entries = q.review.positions?.map(item => `<div><dt>${esc(item.id)}</dt><dd>${textBlocks(item.text)}</dd></div>`).join('');
   const key = q.expected.length <= 3 ? q.expected.join(' / ') : q.expected[0];
   const variants = q.expected.length > 3 ? `<details class="review-variants"><summary>Другие допустимые ответы</summary><p>${esc(q.expected.slice(1).join(' / '))}</p></details>` : '';
-  return `<section class="question-review" aria-label="Разбор задания"><p class="review-key"><strong>Ответ</strong> <span>${esc(key)}</span></p>${textBlocks(q.review.text)}${entries ? `<dl>${entries}</dl>` : ''}${q.review.note ? `<p class="review-note">${esc(q.review.note)}</p>` : ''}${variants}</section>`;
+  return `<section class="question-review" aria-label="Разбор задания"><p class="review-key"><strong>Ответ</strong> <span>${esc(key)}</span></p>${textBlocks(q.review.text)}${renderFigures(q.review.images, true)}${entries ? `<dl>${entries}</dl>` : ''}${q.review.note ? `<p class="review-note">${esc(q.review.note)}</p>` : ''}${variants}</section>`;
 }
 
 function answerActions(q,value) {
@@ -384,8 +390,8 @@ document.addEventListener('click', event => {
     case 'copy-report': if (test) void copyReport(test); break;
     case 'download-report': if (test) download(`NOO-${test.id}-answers.json`,makeReport(test,state)); break;
     case 'zoom': {
-      if (!q) break;
-      const image = q.images[Number(id)];
+      const image = (button.dataset.figure === 'review' ? q?.review?.images : q?.images)?.[Number(id)];
+      if (!image) break;
       openDialog('Иллюстрация',`<div class="zoom-controls">${control('Уменьшить','zoom-size','outline small','data-value="-50"')}${control('Увеличить','zoom-size','outline small','data-value="50"')}</div><div class="image-scroll" tabindex="0" aria-label="Просмотр увеличенного рисунка"><img src="${esc(image.src)}" alt="${esc(image.alt)}" style="width:100%"></div>`);
       break;
     }

@@ -14,6 +14,7 @@ export const catalog = [
 
 const kinds = ['multi', 'single', 'order', 'match', 'number', 'word'];
 const raster = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const isImageList = images => images == null || Array.isArray(images) && images.every(im => im && typeof im.src === 'string' && raster.test(im.src) && typeof im.alt === 'string');
 const idPattern = /^(?!(?:constructor|prototype)$)[a-z0-9][a-z0-9-]{0,80}$/;
 const isLabel = value => typeof value === 'string' && value.trim().length > 0;
 const isSource = (value, path) => typeof value === 'string' && value.startsWith('https://noo-school.ru/' + path);
@@ -61,10 +62,10 @@ export function validatePack(pack) {
     ids.add(test.id);
     const links = new Set();
     for (const [index, q] of test.questions.entries()) {
-      const validImages = !q.images || Array.isArray(q.images) && q.images.every(im => raster.test(im.src) && typeof im.alt === 'string');
+      const validImages = isImageList(q.images);
       const hasOptions = ['multi','single','order','match'].includes(q.kind);
       if (q.n !== index + 1 || !kinds.includes(q.kind) || (!isLabel(q.prompt) && !q.images?.length) || !isSource(q.source, 'assigned-works/') || !q.source.startsWith(test.sourceWork + '/') || !/^[A-Za-z0-9-]+$/.test(q.source.slice(test.sourceWork.length + 1)) || links.has(q.source) || !validImages || (hasOptions && !choices(q.options)) || (q.kind === 'match' && !choices(q.rows)) || (q.kind === 'order' && (!Number.isInteger(q.slots) || q.slots < 2 || q.slots > q.options.length)) || (q.expected != null && (!Array.isArray(q.expected) || !q.expected.length || !q.expected.every(isLabel)))) throw Error(`Проверь задание №${index + 1} теста «${test.title}».`);
-      if (q.review && (!q.expected?.length || !isLabel(q.review.text) || (q.review.note != null && !isLabel(q.review.note)) || (q.review.positions && (!choices(q.review.positions) || !q.review.positions.every(item => isLabel(item.text)))))) throw Error(`Проверь разбор задания №${index + 1} теста «${test.title}».`);
+      if (q.review && (!q.expected?.length || !isLabel(q.review.text) || !isImageList(q.review.images) || (q.review.note != null && !isLabel(q.review.note)) || (q.review.positions && (!choices(q.review.positions) || !q.review.positions.every(item => isLabel(item.text)))))) throw Error(`Проверь разбор задания №${index + 1} теста «${test.title}».`);
       links.add(q.source);
     }
   }
