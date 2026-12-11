@@ -166,3 +166,9 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
 .review-choice[data-choice-status="wrong"] { background: #302322; border-inline-start: 2px solid #8e5c57; border-radius: 6px; }
 .review-choice[data-choice-status="wrong"] :is(dt, .review-choice-badge) { color: #d7a29b; }
 .review-choice dd > * + * { margin-top: 3px; }
+
+.review-your-answer { overflow-wrap: anywhere; }
+.review-your-answer .review-choice-badge { margin-inline-start: 4px; }
+.review-your-answer[data-choice-status="correct"] .review-choice-badge { color: #b7cba8; }
+.review-your-answer[data-choice-status="wrong"] { padding: 6px 10px; background: #302322; border-inline-start: 2px solid #8e5c57; border-radius: 6px; }
+.review-your-answer[data-choice-status="wrong"] .review-choice-badge { color: #d7a29b; }

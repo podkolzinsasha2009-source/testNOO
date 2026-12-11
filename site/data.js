@@ -95,14 +95,15 @@ export function isAnswered(q, value) {
 const normalized = text => String(text).toLocaleLowerCase('ru').replace(/\s+/g,'').replace(',', '.');
 // Compare with all equally close accepted keys, so a valid alternative is not marked wrong.
 export function reviewChoiceStatus(q, value) {
-  if (q.kind !== 'multi' || !Array.isArray(value) || !value.length || !q.expected?.length) return null;
+  if (q.kind === 'single' && typeof value === 'string') value = [value];
+  if (!['multi', 'single'].includes(q.kind) || !Array.isArray(value) || !value.length || !q.expected?.length) return null;
   const ids = q.options.map(option => normalized(option.id));
   const universe = new Set(ids);
   if (universe.size !== ids.length || ids.some(id => [...id].length !== 1)) return null;
   const selected = new Set(value.map(normalized));
   if ([...selected].some(id => !universe.has(id))) return null;
   const keys = q.expected.map(entry => [...normalized(entry)]);
-  if (keys.some(key => !key.length || new Set(key).size !== key.length || key.some(id => !universe.has(id)))) return null;
+  if (keys.some(key => !key.length || q.kind === 'single' && key.length !== 1 || new Set(key).size !== key.length || key.some(id => !universe.has(id)))) return null;
   const scored = keys.map(key => {
     const accepted = new Set(key);
     const distance = ids.filter(id => accepted.has(id) !== selected.has(id)).length;
@@ -119,6 +120,26 @@ export function reviewChoiceStatus(q, value) {
       : alwaysCorrect ? 'missed' : anyCorrect ? 'optional' : '';
     return [option.id, status];
   }));
+}
+
+export function reviewPositionStatus(q, value) {
+  if (!['match', 'order'].includes(q.kind) || !value || !q.expected?.length || !isAnswered(q, value)) return null;
+  const rows = q.kind === 'match' ? q.rows : Array.from({ length: q.slots }, (_, index) => ({ id: String(index), label: String(index+1) }));
+  const byId = new Map(q.options.map(option => [normalized(option.id), option.id]));
+  if (byId.size !== q.options.length || [...byId.keys()].some(id => [...id].length !== 1)) return null;
+  const chosen = rows.map(row => normalized(value[row.id]));
+  if (chosen.some(id => !byId.has(id))) return null;
+  const keys = q.expected.map(entry => [...normalized(entry)]);
+  if (keys.some(key => key.length !== rows.length || key.some(id => !byId.has(id)))) return null;
+  const scored = keys.map(key => ({ key, distance: key.filter((id,index) => id !== chosen[index]).length }));
+  const nearest = Math.min(...scored.map(entry => entry.distance));
+  const closest = scored.filter(entry => entry.distance === nearest);
+  return rows.map((row, index) => {
+    const allowed = [...new Set(closest.map(entry => entry.key[index]))];
+    const current = chosen[index];
+    const status = !allowed.includes(current) ? 'wrong' : allowed.length > 1 ? 'alternative' : 'correct';
+    return { row, chosen: byId.get(current), allowed: allowed.map(id => byId.get(id)), status };
+  });
 }
 
 export function checkAnswer(q, value) {

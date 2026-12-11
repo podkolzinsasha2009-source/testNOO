@@ -1,5 +1,5 @@
 import './stars.js';
-import { subjects, catalog, coursePath, validatePack, orderQuestionForDisplay, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, reviewChoiceStatus, makeReport } from './data.js';
+import { subjects, catalog, coursePath, validatePack, orderQuestionForDisplay, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, reviewChoiceStatus, reviewPositionStatus, makeReport } from './data.js';
 import { startSync, mergeAnswers } from './sync.js';
 
 const view = document.querySelector('#view');
@@ -279,23 +279,43 @@ function reviewParagraphs(text) {
 
 const reviewChoiceLabels = { correct: 'Выбрано верно', wrong: 'Выбрано ошибочно', missed: 'Верный вариант пропущен', alternative: 'Допустимый вариант', optional: 'Допустимая замена' };
 
+function reviewRow(id, title, badge, detail, kind) {
+  return `<div class="review-choice"${kind ? ` data-choice-status="${kind}"` : ''}><dt>${esc(id)}</dt><dd>${title ? `<p class="review-choice-title">${esc(title)}</p>` : ''}${badge ? `<span class="review-choice-badge">${esc(badge)}</span>` : ''}${detail ? textBlocks(detail) : ''}</dd></div>`;
+}
+
 function renderReview(q, value) {
   const status = reviewChoiceStatus(q, value);
+  const positionStatus = reviewPositionStatus(q, value);
   const positions = q.review.positions || [];
-  const entries = status ? q.options.map(option => {
-    const kind = status.get(option.id);
-    const detail = positions.find(item => item.id === option.id)?.text;
-    const title = option.text && option.text.trim() !== detail?.trim() ? option.text : '';
-    const badge = kind ? `<span class="review-choice-badge">${reviewChoiceLabels[kind]}</span>` : '';
-    return `<div class="review-choice"${kind ? ` data-choice-status="${kind}"` : ''}><dt>${esc(option.id)}</dt><dd>${title ? `<p class="review-choice-title">${esc(title)}</p>` : ''}${badge}${detail ? textBlocks(detail) : ''}</dd></div>`;
-  }).join('') : positions.map(item => `<div><dt>${esc(item.id)}</dt><dd>${textBlocks(item.text)}</dd></div>`).join('');
+  const details = new Map(positions.map(item => [item.id, item.text]));
+  let entries = '';
+  if (status) {
+    entries = q.options.map(option => {
+      const kind = status.get(option.id);
+      const detail = details.get(option.id);
+      const title = option.text?.trim() !== detail?.trim() ? option.text : '';
+      return reviewRow(option.id, title, reviewChoiceLabels[kind], detail, kind);
+    }).join('');
+  } else if (positionStatus) {
+    entries = positionStatus.map(({ row, chosen, allowed, status: kind }) => {
+      const detail = q.kind === 'match' ? details.get(row.id) : (allowed.length === 1 ? details.get(allowed[0]) : details.get(chosen));
+      const badge = kind === 'wrong' ? `Твой ответ: ${chosen} · Верно: ${allowed.join(' или ')}` : `${reviewChoiceLabels[kind]}: ${chosen}`;
+      const title = q.kind === 'match' ? row.text : q.options.find(option => option.id === (allowed.length === 1 ? allowed[0] : chosen))?.text;
+      return reviewRow(row.label || row.id, title?.trim() !== detail?.trim() ? title : '', badge, detail, kind);
+    }).join('');
+  } else {
+    entries = positions.map(item => `<div><dt>${esc(item.id)}</dt><dd>${textBlocks(item.text)}</dd></div>`).join('');
+  }
+  const wholeAnswer = !status && !positionStatus ? answerText(q,value) : '';
+  const grade = wholeAnswer ? checkAnswer(q,value) : null;
   const key = q.expected.length <= 3 ? q.expected.join(' / ') : q.expected[0];
   const variants = q.expected.length > 3 ? `<details class="review-variants"><summary>Другие допустимые ответы</summary><p>${esc(q.expected.slice(1).join(' / '))}</p></details>` : '';
   return `<section class="question-review" aria-label="Разбор задания">
     <p class="review-key"><strong>Ответ</strong> <span>${esc(key)}</span></p>
-    <div class="review-block"><h3>Как решить</h3>${reviewParagraphs(q.review.text)}</div>
+    ${grade !== null ? `<p class="review-your-answer" data-choice-status="${grade ? 'correct' : 'wrong'}"><strong>Твой ответ:</strong> ${esc(wholeAnswer)} <span class="review-choice-badge">${grade ? 'Верно' : 'Неверно'}</span></p>` : ''}
+    <div class="review-block">${reviewParagraphs(q.review.text)}</div>
     ${renderFigures(q.review.images, true)}
-    ${entries ? `<div class="review-block"><h3>По пунктам</h3><dl>${entries}</dl></div>` : ''}
+    ${entries ? `<div class="review-block"><dl>${entries}</dl></div>` : ''}
     ${q.review.note ? `<aside class="review-block review-note"><h3>Важно</h3>${textBlocks(q.review.note)}</aside>` : ''}
     ${variants}</section>`;
 }
