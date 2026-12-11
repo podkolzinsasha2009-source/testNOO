@@ -172,3 +172,6 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
 .review-your-answer[data-choice-status="correct"] .review-choice-badge { color: #b7cba8; }
 .review-your-answer[data-choice-status="wrong"] { padding: 6px 10px; background: #302322; border-inline-start: 2px solid #8e5c57; border-radius: 6px; }
 .review-your-answer[data-choice-status="wrong"] .review-choice-badge { color: #d7a29b; }
+
+/* Let even short reviews align their card to the top without clipping page chrome. */
+.quiz-layout.review-layout { min-block-size: 100svh; align-content: start; }

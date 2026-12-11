@@ -242,7 +242,7 @@ function renderQuiz(test, q) {
   const backToSection = `${courseLink(test.subject)}/${encodeURIComponent(section)}/${encodeURIComponent(topic)}`;
   view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="${courseLink(test.subject)}">${esc(subjects[test.subject].name)}</a><span class="crumb-sep">/</span><a href="${backToSection}">${esc(section)}</a></div>
     <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted quiz-total" ${focusMode ? 'hidden' : ''}>${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
-    <div class="quiz-layout${focusMode ? ' focus-mode' : ''}"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">${focusMode ? 'Задание' : `Задание ${q.n}`}</span><div class="question-tools">${q.review ? `<div class="review-tabs" role="group" aria-label="Вид задания">${control('Задание','review-view','ghost small',`data-value="question" aria-pressed="${!reviewOpen}"`)}${control('Разбор','review-view','ghost small',`data-value="review" aria-keyshortcuts="Space" aria-pressed="${reviewOpen}" ${grade === null ? 'disabled title="Сначала проверь ответ"' : ''}`)}</div>` : `<span class="question-kind">${descriptions[q.kind]}</span>`}${control('Фокус', 'toggle-focus', 'outline small focus-toggle', `aria-pressed="${focusMode}" title="${focusMode ? 'Вернуть номер и счётчик заданий' : 'Скрыть номер и счётчик заданий'}"`)}</div></header><div class="question-body">
+    <div class="quiz-layout${focusMode ? ' focus-mode' : ''}${reviewOpen ? ' review-layout' : ''}"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">${focusMode ? 'Задание' : `Задание ${q.n}`}</span><div class="question-tools">${q.review ? `<div class="review-tabs" role="group" aria-label="Вид задания">${control('Задание','review-view','ghost small',`data-value="question" aria-pressed="${!reviewOpen}"`)}${control('Разбор','review-view','ghost small',`data-value="review" aria-keyshortcuts="Space" aria-pressed="${reviewOpen}" ${grade === null ? 'disabled title="Сначала проверь ответ"' : ''}`)}</div>` : `<span class="question-kind">${descriptions[q.kind]}</span>`}${control('Фокус', 'toggle-focus', 'outline small focus-toggle', `aria-pressed="${focusMode}" title="${focusMode ? 'Вернуть номер и счётчик заданий' : 'Скрыть номер и счётчик заданий'}"`)}</div></header><div class="question-body">
     ${reviewOpen ? renderReview(q, value) : `
     ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${renderFigures(q.images)}
     <div class="answer-area" id="answer-input">${renderInput(q,value)}</div><div class="answer-actions" id="answer-actions">${answerActions(q,value)}</div>`}</div>
@@ -559,7 +559,7 @@ document.addEventListener('click', event => {
       if (q && (id === 'question' || (q.review && readAnswer(test,q,state)?.checked))) {
         reviewOpen = id === 'review';
         renderQuiz(test,q);
-        showQuestionStart();
+        showQuestionStart(reviewOpen);
       }
       break;
     case 'token': {
@@ -679,12 +679,12 @@ filePicker.addEventListener('change',async () => {
   } catch (error) { announce(error.message || 'Ошибка импорта.'); }
 });
 
-function showQuestionStart() {
-  if (!matchMedia('(max-width: 650px)').matches) return false;
+function showQuestionStart(force = false) {
+  if (!force && !matchMedia('(max-width: 650px)').matches) return false;
   const question = view.querySelector('.question');
   if (!question) return false;
   question.focus({ preventScroll: true });
-  question.scrollIntoView({ block: 'start' });
+  question.scrollIntoView({ block: 'start', behavior: 'instant' });
   return true;
 }
 

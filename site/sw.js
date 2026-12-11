@@ -1,4 +1,4 @@
-const CACHE = 'noo-practice-v15';
+const CACHE = 'noo-practice-v16';
 const SHELL = ['./', './index.html', './style.css', './app.js', './data.js', './sync.js', './stars.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
