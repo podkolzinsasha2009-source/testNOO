@@ -138,3 +138,6 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
 @media (max-width: 650px) {
   .question-top:has(.review-tabs) { padding-block: 4px; }
 }
+
+/* Keep the original position of each choice in ordering exercises. */
+.order-placeholder { visibility: hidden; pointer-events: none; }

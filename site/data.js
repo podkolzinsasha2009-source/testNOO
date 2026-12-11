@@ -28,6 +28,30 @@ export function coursePath(test) {
   return { section, topic };
 }
 
+// Older packages sometimes store the complete numbered choice list in the prompt.
+export function orderQuestionForDisplay(q) {
+  if (q.kind !== 'order' || !q.prompt || !q.options?.length) return q;
+  const lines = q.prompt.trimEnd().split(/\r?\n/);
+  const items = new Map();
+  const byId = new Map(q.options.map(option => [option.id, option]));
+  let start = lines.length;
+  for (let i = lines.length - 1; i >= 0 && items.size < byId.size; i--) {
+    if (!lines[i].trim()) continue;
+    const match = lines[i].match(/^\s*(\d+)[.)]\s+(.+?)\s*$/);
+    if (!match) return q;
+    const [, id, label] = match;
+    const option = byId.get(id);
+    if (!option || items.has(id) || (option.text.trim() && option.text.trim() !== label)) return q;
+    items.set(id, label);
+    start = i;
+  }
+  if (items.size !== byId.size) return q;
+  const prompt = lines.slice(0, start).join('\n').trimEnd();
+  // Avoid treating the tail of a longer numbered list as the answer bank.
+  if (/^\s*\d+[.)]\s+.+$/.test(prompt.split('\n').at(-1))) return q;
+  return { ...q, prompt, options: q.options.map(option => ({ ...option, text: option.text.trim() ? option.text : items.get(option.id) })) };
+}
+
 export function validatePack(pack) {
   if (pack?.version !== 1 || !Array.isArray(pack.tests) || !pack.tests.length || pack.tests.length > 100) throw Error('Файл должен содержать тесты в формате NOO v1.');
   const ids = new Set();

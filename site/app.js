@@ -1,5 +1,5 @@
 import './stars.js';
-import { subjects, catalog, coursePath, validatePack, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, makeReport } from './data.js';
+import { subjects, catalog, coursePath, validatePack, orderQuestionForDisplay, savedTests, storeTests, readAnswer, saveAnswer, isAnswered, answerText, checkAnswer, makeReport } from './data.js';
 import { startSync, mergeAnswers } from './sync.js';
 
 const view = document.querySelector('#view');
@@ -133,15 +133,20 @@ function renderCourses() {
 }
 
 function matchBank(q, value) {
-  const available = q.kind === 'order' ? q.options.filter(opt => !value?.includes(opt.id)) : q.options;
-  const options = available.map(opt => `<button type="button" class="token" data-action="token" data-value="${esc(opt.id)}" data-draggable="true" aria-pressed="${picked === opt.id}">${esc(opt.id)}</button>`).join('');
+  const used = new Set(q.kind === 'order' ? value : undefined);
+  const options = q.options.map(opt => used.has(opt.id)
+    ? `<button type="button" class="token order-placeholder" disabled aria-hidden="true">${esc(opt.id)}</button>`
+    : `<button type="button" class="token" data-action="token" data-value="${esc(opt.id)}" data-draggable="true" aria-pressed="${picked === opt.id}">${esc(opt.id)}</button>`).join('');
   const slots = (q.kind === 'match' ? q.rows : Array.from({length:q.slots},(_,i) => ({ id:String(i), text:'' }))).map((row, i) => {
     const stored = value?.[row.id] || '';
     const label = q.kind === 'match' ? (row.label || row.id) : String(i+1);
     const button = `<button type="button" class="drop-slot ${stored ? 'filled' : ''} ${activeSlot === row.id ? 'active' : ''}" data-action="slot" data-slot="${esc(row.id)}" data-draggable="${Boolean(stored)}" aria-label="${esc(label)} · ${stored ? esc(stored) : 'пусто'}"><span class="slot-label">${esc(label)}</span><span>${esc(stored || '—')}</span></button>`;
     return q.kind === 'match' ? `<div class="match-row">${button}<span>${esc(row.text)}</span></div>` : button;
   }).join('');
-  const labels = available.filter(opt => opt.text).map(opt => `<li value="${Number(opt.id) || 1}">${esc(opt.text)}</li>`).join('');
+  const labels = q.options.filter(opt => opt.text).map(opt => {
+    const hidden = used.has(opt.id);
+    return `<li value="${Number(opt.id) || 1}"${hidden ? ' class="order-placeholder" aria-hidden="true"' : ''}>${esc(opt.text)}</li>`;
+  }).join('');
   return `<div class="sequence-stack"><div class="slot-bank ${q.kind === 'match' ? 'rows' : ''}">${slots}</div>${labels ? `<ol class="mini muted">${labels}</ol>` : ''}${options ? `<div class="token-bank" aria-label="Доступные цифры">${options}</div>` : ''}<p class="mini muted">${q.kind === 'match' ? 'Коснись буквы и цифры или перетащи цифру к букве.' : 'Нажимай цифры по порядку. Чтобы снять цифру, коснись ячейки. Чтобы переставить, перетащи.'}</p></div>`;
 }
 
@@ -217,6 +222,7 @@ function renderInput(q, value) {
 }
 
 function renderQuiz(test, q) {
+  q = orderQuestionForDisplay(q);
   const saved = readAnswer(test,q,state);
   const value = saved?.value;
   grade = saved?.checked ? checkAnswer(q,value) : null;
@@ -309,7 +315,7 @@ function write(test,q,value,redraw=true) {
 }
 
 function redrawAnswer(test,q,value,redraw=true) {
-  if (redraw) document.querySelector('#answer-input').innerHTML = renderInput(q,value);
+  if (redraw) document.querySelector('#answer-input').innerHTML = renderInput(orderQuestionForDisplay(q),value);
   document.querySelector('#answer-actions').innerHTML = answerActions(q,value);
   const review = document.querySelector('[data-action="review-view"][data-value="review"]');
   if (review) {
