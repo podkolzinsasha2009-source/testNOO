@@ -252,11 +252,38 @@ function renderQuiz(test, q) {
   }
 }
 
+const sentenceReader = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ru', { granularity: 'sentence' }) : null;
+
+function reviewParagraphs(text) {
+  const source = String(text ?? '').trim();
+  // Preserve deliberate line breaks and avoid reflowing short explanations.
+  if (!sentenceReader || source.includes('\n') || source.length <= 180) return textBlocks(source);
+  const paragraphs = [];
+  let current = '';
+  for (const { segment } of sentenceReader.segment(source)) {
+    const next = segment.trim();
+    if (!next) continue;
+    if (current && current.length + next.length + 1 > 160) {
+      paragraphs.push(current);
+      current = '';
+    }
+    current = current ? `${current} ${next}` : next;
+  }
+  if (current) paragraphs.push(current);
+  return textBlocks(paragraphs.join('\n\n'));
+}
+
 function renderReview(q) {
   const entries = q.review.positions?.map(item => `<div><dt>${esc(item.id)}</dt><dd>${textBlocks(item.text)}</dd></div>`).join('');
   const key = q.expected.length <= 3 ? q.expected.join(' / ') : q.expected[0];
   const variants = q.expected.length > 3 ? `<details class="review-variants"><summary>Другие допустимые ответы</summary><p>${esc(q.expected.slice(1).join(' / '))}</p></details>` : '';
-  return `<section class="question-review" aria-label="Разбор задания"><p class="review-key"><strong>Ответ</strong> <span>${esc(key)}</span></p>${textBlocks(q.review.text)}${renderFigures(q.review.images, true)}${entries ? `<dl>${entries}</dl>` : ''}${q.review.note ? `<p class="review-note">${esc(q.review.note)}</p>` : ''}${variants}</section>`;
+  return `<section class="question-review" aria-label="Разбор задания">
+    <p class="review-key"><strong>Ответ</strong> <span>${esc(key)}</span></p>
+    <div class="review-block"><h3>Как решить</h3>${reviewParagraphs(q.review.text)}</div>
+    ${renderFigures(q.review.images, true)}
+    ${entries ? `<div class="review-block"><h3>По пунктам</h3><dl>${entries}</dl></div>` : ''}
+    ${q.review.note ? `<aside class="review-block review-note"><h3>Важно</h3>${textBlocks(q.review.note)}</aside>` : ''}
+    ${variants}</section>`;
 }
 
 function answerActions(q,value) {
