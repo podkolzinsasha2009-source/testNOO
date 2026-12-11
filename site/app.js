@@ -7,11 +7,14 @@ const modal = document.querySelector('#modal');
 const filePicker = document.querySelector('#pack-file');
 const toast = document.querySelector('#toast');
 const STORAGE = 'noo-practice-progress-v1';
+const FOCUS_SETTING = 'noo-practice-focus-mode';
 let tests = new Map();
 let state = {};
 let activeSlot = '';
 let picked = '';
 let grade = null;
+let focusMode = false;
+try { focusMode = localStorage.getItem(FOCUS_SETTING) === '1'; } catch { /* use the default */ }
 let reviewOpen = false;
 let drawerOpen = !matchMedia('(max-width: 650px)').matches;
 let drag;
@@ -237,15 +240,15 @@ function renderQuiz(test, q) {
   const { section, topic } = coursePath(test);
   const backToSection = `${courseLink(test.subject)}/${encodeURIComponent(section)}/${encodeURIComponent(topic)}`;
   view.innerHTML = `<div class="breadcrumbs"><a href="#courses">Курсы</a><span class="crumb-sep">/</span><a href="${courseLink(test.subject)}">${esc(subjects[test.subject].name)}</a><span class="crumb-sep">/</span><a href="${backToSection}">${esc(section)}</a></div>
-    <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted">${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
-    <div class="quiz-layout"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">Задание ${q.n}</span>${q.review ? `<div class="review-tabs" role="group" aria-label="Вид задания">${control('Задание','review-view','ghost small',`data-value="question" aria-pressed="${!reviewOpen}"`)}${control('Разбор','review-view','ghost small',`data-value="review" aria-pressed="${reviewOpen}" ${grade === null ? 'disabled title="Сначала проверь ответ"' : ''}`)}</div>` : `<span class="question-kind">${descriptions[q.kind]}</span>`}</header><div class="question-body">
+    <header class="quiz-head"><div><h1 class="page-title">${esc(test.title)}</h1><p class="muted quiz-total" ${focusMode ? 'hidden' : ''}>${esc(questionsLabel(test.questions.length))}</p></div><a class="button outline small" href="#report/${test.id}">Сводка ${icon('arrow')}</a></header>
+    <div class="quiz-layout${focusMode ? ' focus-mode' : ''}"><article class="question" tabindex="-1" aria-labelledby="question-title"><header class="question-top"><span id="question-title">${focusMode ? 'Задание' : `Задание ${q.n}`}</span><div class="question-tools">${q.review ? `<div class="review-tabs" role="group" aria-label="Вид задания">${control('Задание','review-view','ghost small',`data-value="question" aria-pressed="${!reviewOpen}"`)}${control('Разбор','review-view','ghost small',`data-value="review" aria-pressed="${reviewOpen}" ${grade === null ? 'disabled title="Сначала проверь ответ"' : ''}`)}</div>` : `<span class="question-kind">${descriptions[q.kind]}</span>`}${control('Фокус', 'toggle-focus', 'outline small focus-toggle', `aria-pressed="${focusMode}" title="${focusMode ? 'Вернуть номер и счётчик заданий' : 'Скрыть номер и счётчик заданий'}"`)}</div></header><div class="question-body">
     ${reviewOpen ? renderReview(q) : `
     ${q.prompt ? `<div class="condition">${textBlocks(q.prompt)}</div>` : ''}${renderFigures(q.images)}
     <div class="answer-area" id="answer-input">${renderInput(q,value)}</div><div class="answer-actions" id="answer-actions">${answerActions(q,value)}</div>`}</div>
     <div class="quiz-controls">${q.n>1 ? `<a class="button outline" href="${quizLink(test,q.n-1)}">${icon('back')} Назад</a>` : '<span></span>'}${q.n<test.questions.length ? `<a class="button primary" href="${quizLink(test,q.n+1)}">Следующее ${icon('arrow')}</a>` : `<a class="button primary" href="#report/${test.id}">К сводке ${icon('arrow')}</a>`}</div></article>
-    <aside class="question-nav"><details ${drawerOpen ? 'open' : ''}><summary>Задания <span class="count-label" id="done-count">${done} / ${test.questions.length}</span></summary>${bar(done,test.questions.length)}<nav class="number-grid" aria-label="Номера заданий">${test.questions.map(entry => `<a class="number ${isAnswered(entry,readAnswer(test,entry,state)?.value) ? 'answered' : ''}" data-n="${entry.n}" ${entry.n===q.n ? 'aria-current="page"' : ''} href="${quizLink(test,entry.n)}">${entry.n}</a>`).join('')}</nav></details></aside></div>`;
+    <aside class="question-nav" ${focusMode ? 'hidden' : ''}><details ${drawerOpen ? 'open' : ''}><summary>Задания <span class="count-label" id="done-count">${done} / ${test.questions.length}</span></summary>${bar(done,test.questions.length)}<nav class="number-grid" aria-label="Номера заданий">${test.questions.map(entry => `<a class="number ${isAnswered(entry,readAnswer(test,entry,state)?.value) ? 'answered' : ''}" data-n="${entry.n}" ${entry.n===q.n ? 'aria-current="page"' : ''} href="${quizLink(test,entry.n)}">${entry.n}</a>`).join('')}</nav></details></aside></div>`;
   view.querySelector('.question-nav details').addEventListener('toggle', event => { drawerOpen = event.target.open; });
-  if (drawerOpen) {
+  if (drawerOpen && !focusMode) {
     const current = view.querySelector('.number[aria-current]');
     const grid = current.parentElement;
     grid.scrollTop = Math.max(0,current.offsetTop - grid.offsetTop - 48);
@@ -413,6 +416,18 @@ document.addEventListener('click', event => {
   switch (action) {
     case 'import': filePicker.click(); break;
     case 'close': modal.close(); break;
+    case 'toggle-focus': {
+      if (!q) break;
+      focusMode = !focusMode;
+      try { localStorage.setItem(FOCUS_SETTING, focusMode ? '1' : '0'); } catch { /* still applies until reload */ }
+      view.querySelector('.quiz-layout').classList.toggle('focus-mode', focusMode);
+      view.querySelector('#question-title').textContent = focusMode ? 'Задание' : `Задание ${q.n}`;
+      view.querySelector('.question-nav').hidden = focusMode;
+      view.querySelector('.quiz-total').hidden = focusMode;
+      button.setAttribute('aria-pressed', String(focusMode));
+      button.title = focusMode ? 'Вернуть номер и счётчик заданий' : 'Скрыть номер и счётчик заданий';
+      break;
+    }
     case 'backup': download('NOO-резервная-копия.json',{version:1,tests:[...tests.values()],progress:state}); break;
     case 'copy-report': if (test) void copyReport(test); break;
     case 'download-report': if (test) download(`NOO-${test.id}-answers.json`,makeReport(test,state)); break;

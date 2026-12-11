@@ -147,3 +147,13 @@ html, body, .number-grid, .image-scroll, dialog, dialog textarea { touch-action:
 .review-block h3 { font-size: .86rem; font-weight: 700; color: var(--lime); }
 .review-block p + p { padding-top: 3px; }
 .review-block.review-note { background: var(--panel2); border-inline-start: 2px solid var(--sage-edge, var(--line)); border-radius: 6px; padding: 9px 12px; }
+
+.question-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.focus-toggle { white-space: nowrap; }
+.focus-toggle[aria-pressed="true"], .practice-theme .focus-toggle[aria-pressed="true"] { border-color: var(--lime); color: var(--lime); background: var(--panel2); }
+.quiz-layout.focus-mode { grid-template-columns: minmax(0, 1fr); max-width: 880px; margin-inline: auto; }
+.quiz-layout .question-nav[hidden], .quiz-head .quiz-total[hidden] { display: none; }
+@media (max-width: 650px) {
+  .question-top { flex-wrap: wrap; }
+  .focus-toggle.button { min-height: 40px; }
+}
